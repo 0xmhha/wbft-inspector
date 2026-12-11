@@ -269,11 +269,14 @@ with the reason `NOT_IN_BUILD` instead of being decided. When a node declares
 optional behaviours (a non-empty `improvements` list in `NODE_START`, or an
 `imp` field on an event), a failure on that node is also `NOT_IN_BUILD`,
 because this build cannot tell which requirements those behaviours change.
-The exception is the restart-safety rules every wbft node declares,
-`one_round0_proposal` and `bad_block_release_mark` (`check.PublicBehaviours`).
-This build knows what they change: `one_round0_proposal` changes WBFT-SM-032
-and WBFT-SM-082, and `bad_block_release_mark` changes no requirement. A node
-that declares only these keeps its failures of every other requirement.
+The exception is the behaviours of `check.PublicBehaviours`, whose changed
+requirements this build knows. Among them are the restart-safety rules every
+wbft node declares: `one_round0_proposal` changes WBFT-SM-032 and
+WBFT-SM-082, and `bad_block_release_mark` changes no requirement. Of the
+node options, `commit_watchdog` changes WBFT-SM-050 and WBFT-TIMER-016, and
+`bind_prior_head` and `verify_merged_prev_seals` change no requirement this
+build decides. A node that declares only behaviours of the list keeps its
+failures of every requirement they do not change.
 
 Checkers and catalog rows are registered at init time (`check.Register`,
 `catalog.Register`). Another build can compile in further packages that

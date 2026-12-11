@@ -435,15 +435,27 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 	return c.Run(ctx, in, e)
 }
 
-// PublicBehaviours are the optional behaviours a public wbft node always
-// declares, its local defaults, with the requirements whose verdict
-// they change:
+// PublicBehaviours are the optional behaviours this build knows, with the
+// requirements whose verdict they change. A public wbft node always
+// declares its local defaults:
 //   - one_round0_proposal: the proposer sends no second PRE-PREPARE in a
 //     round-0 view, where the reference does on a second request
 //     (WBFT-SM-032 and the MAY of WBFT-SM-082).
 //   - bad_block_release_mark: the core marks a ROUND-CHANGE whose prepared
 //     pair the bad-block rule released, for the node's signer only; the
 //     messages are those of the reference.
+//
+// Node options that a wbft node declares when they are enabled:
+//   - commit_watchdog: after the decision the round timer is replaced by a
+//     monitor of the decided block's import, renewed while the import is
+//     pending (WBFT-SM-050, WBFT-TIMER-016).
+//   - bind_prior_head, verify_merged_prev_seals: a proposal takes its
+//     previous-block seals from the adopted parent and its sealing set, or
+//     checks the assembled seals against the parent before returning the
+//     header. The header differs from the reference one only where that
+//     one fails verification at every node. They change only where the
+//     previous seals of a proposal come from, which no checker of this
+//     build decides.
 //
 // Parent-epoch lookup follows the requested parent chain rather than a
 // canonical index. Its declaration changes canonical-first lookup rules.
@@ -454,12 +466,15 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 // node records it (HEALTH privval_refusal, sign_floor_skip) and the
 // checkers do not count the message it did not send.
 var PublicBehaviours = map[string][]string{
-	"round_change_retry":      {"WBFT-TIMER-003", "WBFT-TIMER-020", "WBFT-TIMER-024", "WBFT-NET-023", "WBFT-NET-032"},
-	"one_round0_proposal":     {"WBFT-SM-032", "WBFT-SM-082"},
-	"bad_block_release_mark":  nil,
-	"parent_epoch_lookup":     {"WBFT-HDR-071", "WBFT-APP-003"},
-	"integer_quorum":          {"WBFT-VAL-002", "WBFT-VAL-003"},
-	"checked_proposer_policy": {"WBFT-PARAM-032", "WBFT-PARAM-034"},
+	"round_change_retry":       {"WBFT-TIMER-003", "WBFT-TIMER-020", "WBFT-TIMER-024", "WBFT-NET-023", "WBFT-NET-032"},
+	"one_round0_proposal":      {"WBFT-SM-032", "WBFT-SM-082"},
+	"bad_block_release_mark":   nil,
+	"parent_epoch_lookup":      {"WBFT-HDR-071", "WBFT-APP-003"},
+	"integer_quorum":           {"WBFT-VAL-002", "WBFT-VAL-003"},
+	"checked_proposer_policy":  {"WBFT-PARAM-032", "WBFT-PARAM-034"},
+	"commit_watchdog":          {"WBFT-SM-050", "WBFT-TIMER-016"},
+	"bind_prior_head":          nil,
+	"verify_merged_prev_seals": nil,
 }
 
 // publicOnly reports whether the node declares only behaviours of
