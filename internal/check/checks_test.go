@@ -492,7 +492,7 @@ var wbftNodeOptions = []string{
 	"cap_initial_round_timeout", "use_future_time_allowance", "limit_future_proposal_wait", "require_initial_round_budget",
 	"preserve_round_deadline", "keep_stopped_peers", "bind_fresh_proposal_author", "bind_prior_head",
 	"verify_merged_prev_seals", "check_epoch_info_presence", "defer_validator_start", "drop_legacy_inbound",
-	"prev_seal_by_parent_hash", "allow_32_byte_vanity",
+	"prev_seal_by_parent_hash", "allow_32_byte_vanity", "advance_on_commit_header_failure",
 }
 
 // A node that enables one wbft node option keeps its failures of every
@@ -518,6 +518,22 @@ func TestNodeOptionsKeepUnrelatedFailures(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A node that enables advance_on_commit_header_failure leaves the decided
+// view when the decided header cannot be assembled, so the rule that it stays
+// in Committed (WBFT-SM-050) is undecided on it. The round timer rule of the
+// decided view (WBFT-TIMER-016) is not changed and stays a failure.
+func TestHeaderFailureOptionLeavesDecidedViewUndecided(t *testing.T) {
+	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
+		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
+	r := decidedTimerReplacement(t)
+	r[0]["improvements"] = append(append([]any(nil), public...), map[string]any{"name": "advance_on_commit_header_failure", "source": "node"})
+	res := decide(t, r)
+	if res["WBFT-SM-050"].Verdict != verdict.CannotDecide || res["WBFT-SM-050"].Reasons[verdict.NotInBuild] == 0 {
+		t.Errorf("WBFT-SM-050: %s, reasons %v; want NOT_IN_BUILD", res["WBFT-SM-050"].Verdict, res["WBFT-SM-050"].Reasons)
+	}
+	wantVerdict(t, res, verdict.Fail, "WBFT-TIMER-016")
 }
 
 func TestRegistryMatchesCatalog(t *testing.T) {

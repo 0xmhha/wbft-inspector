@@ -560,6 +560,12 @@ var PublicBehaviours = map[string][]string{
 	"prev_seal_by_parent_hash": {"WBFT-HDR-030", "WBFT-APP-003"},
 	// An undecodable 32-byte builder extra becomes the vanity of a proposal.
 	"allow_32_byte_vanity": {"WBFT-HDR-018"},
+	// A decided header that cannot be assembled moves the node to round r+1
+	// before its ROUND-CHANGE, so it leaves the decided view (WBFT-SM-049,
+	// WBFT-SM-050, and the failed-finalize case of WBFT-SM-051). The retry
+	// is still armed for the current round, which is r+1, so WBFT-SM-052
+	// holds.
+	"advance_on_commit_header_failure": {"WBFT-SM-049", "WBFT-SM-050", "WBFT-SM-051"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not
