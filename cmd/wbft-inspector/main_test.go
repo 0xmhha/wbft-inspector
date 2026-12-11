@@ -127,6 +127,85 @@ func TestFailExitCode(t *testing.T) {
 	}
 }
 
+// A failure on a node that declares a behaviour this build does not know is
+// CANNOT_DECIDE, but it is not hidden: the report lists it as an
+// observation naming the behaviour, and a failure of a --fail-on severity
+// gives the coverage exit code instead of a clean exit.
+func TestUnknownBehaviourFailureIsReported(t *testing.T) {
+	b, err := os.ReadFile(testdata("events/round-changes.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), `"duration_ms":8000`, `"duration_ms":7000`, 1)
+	declared := strings.Replace(s, `"kind":"NODE_START",`, `"kind":"NODE_START","improvements":[{"name":"one_round0_proposal","source":"profile"},{"name":"future_option","source":"node"}],`, 1)
+	if declared == s {
+		t.Fatal("fixture has no NODE_START record")
+	}
+	p := filepath.Join(t.TempDir(), "declared.jsonl")
+	if err := os.WriteFile(p, []byte(declared), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, r, stderr := runCLI(t, "check", "--events", p, "--chain-config", testdata("chain-config.json"))
+	if r.Summary.Requirements.Fail != 0 {
+		t.Fatalf("summary %+v: a failure on the node was decided", r.Summary.Requirements)
+	}
+	if code != report.ExitCoverage || r.Summary.ExitCode != report.ExitCoverage {
+		t.Errorf("exit %d (summary %d), want %d", code, r.Summary.ExitCode, report.ExitCoverage)
+	}
+	var obs []report.Observation
+	for _, o := range r.Observations {
+		if o.Kind == "undecided_failure" {
+			obs = append(obs, o)
+		}
+	}
+	if len(obs) == 0 {
+		t.Fatalf("no undecided_failure observation in %+v", r.Observations)
+	}
+	for _, o := range obs {
+		if len(o.Imp) != 1 || o.Imp[0] != "future_option" || len(o.Requirements) != 1 || o.Node == "" || o.Count < 1 || len(o.Evidence) == 0 {
+			t.Errorf("observation %+v", o)
+		}
+		var res *report.Result
+		for i := range r.Results {
+			if r.Results[i].Requirement == o.Requirements[0] {
+				res = &r.Results[i]
+			}
+		}
+		if res == nil || res.Verdict != "CANNOT_DECIDE" || res.Coverage.Reasons["NOT_IN_BUILD"] < o.Count {
+			t.Errorf("%s: result %+v", o.Requirements[0], res)
+		}
+	}
+	found := false
+	for _, e := range r.Errors {
+		if strings.Contains(e.Message, obs[0].Requirements[0]) && strings.Contains(e.Message, "future_option") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("errors %v do not name %s and the behaviour", r.Errors, obs[0].Requirements[0])
+	}
+	if !strings.Contains(stderr, "future_option") {
+		t.Errorf("standard error does not name the behaviour: %s", stderr)
+	}
+	// The severity of the failure is not one of --fail-on: the exit code is
+	// that of an undecided result.
+	code, r, _ = runCLI(t, "check", "--events", p, "--chain-config", testdata("chain-config.json"), "--fail-on", "critical")
+	if code != report.ExitOK || len(r.Observations) == 0 {
+		t.Errorf("--fail-on critical: exit %d, observations %d", code, len(r.Observations))
+	}
+	// A node that declares the unknown behaviour without failing anything
+	// keeps a clean exit.
+	clean := strings.Replace(string(b), `"kind":"NODE_START",`, `"kind":"NODE_START","improvements":[{"name":"future_option","source":"node"}],`, 1)
+	q := filepath.Join(t.TempDir(), "clean.jsonl")
+	if err := os.WriteFile(q, []byte(clean), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, r, _ = runCLI(t, "check", "--events", q, "--chain-config", testdata("chain-config.json"))
+	if code != report.ExitOK || len(r.Observations) != 0 {
+		t.Errorf("no failure: exit %d, observations %+v", code, r.Observations)
+	}
+}
+
 func TestUsageAndMissingInput(t *testing.T) {
 	var o, e bytes.Buffer
 	if code := run([]string{"nope"}, &o, &e); code != report.ExitUsage {

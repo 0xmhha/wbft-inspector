@@ -176,8 +176,9 @@ func ForRequirement(id string) (Checker, bool) {
 // node that declares only those stays a failure unless the requirement is
 // one they change. Any other failure on such a node becomes CANNOT_DECIDE
 // with the reason NOT_IN_BUILD, because the public build cannot tell which
-// requirements the behaviour changes. A build that can tell registers an
-// Explainer.
+// requirements the behaviour changes. Such a failure is not hidden: it is
+// also reported as an observation of kind UndecidedFailure. A build that
+// can tell registers an Explainer.
 type Explainer interface {
 	// Explain returns true and a note when the behaviours of the node
 	// explain the difference; the instance then becomes an observation.
@@ -193,7 +194,18 @@ type Observation struct {
 	Node         string
 	Note         string
 	Instance     verdict.Instance
+	// Count is the number of instances the observation stands for; zero
+	// means one.
+	Count int
 }
+
+// UndecidedFailure is the kind of the observation that records failures
+// made undecided because their node declares behaviours this build does
+// not know. Labels names those behaviours, Requirements the requirement,
+// Count the failed instances of that requirement on the node and Instance
+// the first of them. The instances themselves are CANNOT_DECIDE
+// (NOT_IN_BUILD).
+const UndecidedFailure = "undecided_failure"
 
 var explainer Explainer
 
@@ -477,6 +489,27 @@ var PublicBehaviours = map[string][]string{
 	"verify_merged_prev_seals": nil,
 }
 
+// unknownBehaviours returns the behaviours the node declares that are not
+// in PublicBehaviours, in the order first seen, and whether it made a
+// declaration without a name.
+func unknownBehaviours(node *events.NodeInfo) (names []string, unnamed bool) {
+	for _, b := range node.Behaviours {
+		if _, ok := PublicBehaviours[b]; !ok {
+			names = append(names, b)
+		}
+	}
+	return names, node.Unnamed
+}
+
+// describeUnknown names the unknown behaviours of a node for a message.
+func describeUnknown(names []string, unnamed bool) string {
+	parts := append([]string(nil), names...)
+	if unnamed {
+		parts = append(parts, "a declaration without a name")
+	}
+	return strings.Join(parts, ", ")
+}
+
 // publicOnly reports whether the node declares only behaviours of
 // PublicBehaviours, and whether one of them changes requirement req.
 func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
@@ -496,14 +529,24 @@ func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 }
 
 // applyOptional handles failures on nodes that declared optional
-// behaviours (see Explainer).
+// behaviours (see Explainer). A failure that a behaviour this build does
+// not know may explain becomes CANNOT_DECIDE and is also recorded as an
+// UndecidedFailure observation per node and requirement, so that a report
+// without decided failures still shows it.
 func applyOptional(in *Inputs, out *Outcome) {
 	if in.Events == nil {
 		return
 	}
 	ex := currentExplainer()
-	for req, insts := range out.Instances {
+	reqs := make([]string, 0, len(out.Instances))
+	for req := range out.Instances {
+		reqs = append(reqs, req)
+	}
+	sort.Strings(reqs)
+	for _, req := range reqs {
+		insts := out.Instances[req]
 		kept := insts[:0]
+		undecided := map[string]*Observation{}
 		for _, x := range insts {
 			node := retryOptionalNode(in, x)
 			if x.Verdict != verdict.Fail || node == nil || !node.Optional {
@@ -517,14 +560,45 @@ func applyOptional(in *Inputs, out *Outcome) {
 					continue
 				}
 			}
-			if only, changes := publicOnly(node, req); only && !changes {
+			only, changes := publicOnly(node, req)
+			if only && !changes {
 				kept = append(kept, x)
 				continue
 			}
+			failed := x
 			x.Verdict, x.Reason = verdict.CannotDecide, verdict.NotInBuild
-			x.Message = "the node declares optional behaviours; this build cannot tell whether they explain the difference: " + x.Message
+			if only {
+				x.Message = "the node declares optional behaviours; this build cannot tell whether they explain the difference: " + x.Message
+				kept = append(kept, x)
+				continue
+			}
+			names, unnamed := unknownBehaviours(node)
+			unknown := describeUnknown(names, unnamed)
+			x.Message = "the node declares behaviours this build does not know (" + unknown + "); this build cannot tell whether they explain the difference: " + x.Message
 			kept = append(kept, x)
+			o := undecided[x.Node]
+			if o == nil {
+				o = &Observation{Kind: UndecidedFailure, Labels: names, Requirements: []string{req}, Node: x.Node, Instance: failed,
+					Note: "failures on a node that declares behaviours this build does not know (" + unknown + ") are reported CANNOT_DECIDE (NOT_IN_BUILD)"}
+				if c, ok := ForRequirement(req); ok {
+					o.Checker = c.Name()
+				}
+				undecided[x.Node] = o
+			} else if failed.Key < o.Instance.Key {
+				o.Instance = failed
+			}
+			o.Count++
 		}
 		out.Instances[req] = kept
+		nodes := make([]string, 0, len(undecided))
+		for n := range undecided {
+			nodes = append(nodes, n)
+		}
+		sort.Strings(nodes)
+		for _, n := range nodes {
+			o := undecided[n]
+			o.Note += "; first: " + o.Instance.Message
+			out.Observations = append(out.Observations, *o)
+		}
 	}
 }
