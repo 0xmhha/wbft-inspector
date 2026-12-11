@@ -40,6 +40,14 @@ func TestPublicOnly(t *testing.T) {
 		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-SM-050", true, false},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-TIMER-015", true, false},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-TIMER-017", true, false},
+		// advance_on_commit_header_failure leaves the decided view after a
+		// failed finalize (WBFT-SM-049, -050, -051); the retry it arms is
+		// still armed for the new round, so WBFT-SM-052 holds.
+		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-049", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-050", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-051", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-052", true, false},
+		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-TIMER-016", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)
