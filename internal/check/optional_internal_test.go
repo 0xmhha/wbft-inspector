@@ -12,6 +12,7 @@ import (
 // none of them changes.
 func TestPublicOnly(t *testing.T) {
 	defaults := []string{"one_round0_proposal", "bad_block_release_mark", "parent_epoch_lookup", "integer_quorum", "checked_proposer_policy"}
+	mitigations := []string{"commit_watchdog", "bind_prior_head", "verify_merged_prev_seals"}
 	cases := []struct {
 		node          events.NodeInfo
 		req           string
@@ -31,6 +32,10 @@ func TestPublicOnly(t *testing.T) {
 		{events.NodeInfo{Behaviours: defaults[1:]}, "WBFT-SM-082", true, false},
 		{events.NodeInfo{Behaviours: append(defaults, "other")}, "WBFT-SM-083", false, false},
 		{events.NodeInfo{Behaviours: defaults, Unnamed: true}, "WBFT-SM-083", false, false},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-SM-050", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-TIMER-016", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-SM-030", true, false},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-SM-050", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)

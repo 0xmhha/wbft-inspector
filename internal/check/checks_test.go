@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -373,6 +374,41 @@ func TestPublicBehavioursKeepFailures(t *testing.T) {
 		for _, id := range []string{"WBFT-SM-030", "WBFT-TIMER-010"} {
 			if res[id].Verdict == verdict.Fail || res[id].Reasons[verdict.NotInBuild] == 0 {
 				t.Errorf("profile=%v, %s with another behaviour: %s, reasons %v; want NOT_IN_BUILD", profile, id, res[id].Verdict, res[id].Reasons)
+			}
+		}
+	}
+}
+
+// The decided-import mitigations keep the failures of a node that declares
+// them: commit_watchdog changes only WBFT-SM-050 and WBFT-TIMER-016, and
+// bind_prior_head and verify_merged_prev_seals change no requirement.
+func TestMitigationBehavioursKeepFailures(t *testing.T) {
+	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
+		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
+	for _, enabled := range [][]string{{"bind_prior_head"}, {"verify_merged_prev_seals"}, {"commit_watchdog"},
+		{"commit_watchdog", "bind_prior_head", "verify_merged_prev_seals"}} {
+		declarations := append([]any(nil), public...)
+		for _, name := range enabled {
+			declarations = append(declarations, map[string]any{"name": name, "source": "node"})
+		}
+		// A round timer cancelled at the decision and replaced (WBFT-SM-050,
+		// WBFT-TIMER-016) and a round entered without its timer
+		// (WBFT-SM-030, WBFT-TIMER-010).
+		r := remove(t, decidedTimerReplacement(t), "15")
+		r[0]["improvements"] = declarations
+		res := decide(t, r)
+		for _, id := range []string{"WBFT-SM-030", "WBFT-TIMER-010"} {
+			if res[id].Verdict != verdict.Fail {
+				t.Errorf("%v, %s: %s, reasons %v; want FAIL", enabled, id, res[id].Verdict, res[id].Reasons)
+			}
+		}
+		watchdog := slices.Contains(enabled, "commit_watchdog")
+		for _, id := range []string{"WBFT-SM-050", "WBFT-TIMER-016"} {
+			switch {
+			case watchdog && (res[id].Verdict != verdict.CannotDecide || res[id].Reasons[verdict.NotInBuild] == 0):
+				t.Errorf("%v, %s: %s, reasons %v; want NOT_IN_BUILD", enabled, id, res[id].Verdict, res[id].Reasons)
+			case !watchdog && res[id].Verdict != verdict.Fail:
+				t.Errorf("%v, %s: %s, reasons %v; want FAIL", enabled, id, res[id].Verdict, res[id].Reasons)
 			}
 		}
 	}
