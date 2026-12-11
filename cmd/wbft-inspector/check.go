@@ -48,7 +48,10 @@ start; other log runs are CANNOT_DECIDE (NEEDS_NODE_FEATURE or LOG_LEVEL).
 its frame dump. Requirements whose checker needs an input that
 was not given are CANNOT_DECIDE (MISSING_DATA); requirements without a
 checker in this build are NOT_RUN; requirement IDs this build does not know
-are CANNOT_DECIDE (NOT_IN_BUILD).
+are CANNOT_DECIDE (NOT_IN_BUILD). A failure on a node that declares a
+behaviour this build does not know is CANNOT_DECIDE (NOT_IN_BUILD) as well,
+listed as an undecided_failure observation, and gives exit code 2 when its
+severity is one of --fail-on.
 
 Flags:
 `
@@ -387,6 +390,23 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	for _, p := range problems {
 		rep.Errors = append(rep.Errors, report.Error{Message: "coverage policy: " + p})
 	}
+	// A failure made undecided by a behaviour this build does not know
+	// must not end in a clean exit where a decided one of its severity
+	// would fail.
+	var undecidedFailures []string
+	for _, o := range out.Observations {
+		if o.Kind != check.UndecidedFailure {
+			continue
+		}
+		for _, id := range o.Requirements {
+			msg := fmt.Sprintf("%s: %d failed instance(s) on node %s are undecided: %s", id, max(o.Count, 1), o.Node, o.Note)
+			undecidedFailures = append(undecidedFailures, msg)
+			if pol.FailOn[catalog.DefaultSeverity(id)] {
+				rep.Errors = append(rep.Errors, report.Error{Checker: o.Checker, Message: "coverage policy: " + msg})
+				sum.ExitCode = combineExit(sum.ExitCode, report.ExitCoverage)
+			}
+		}
+	}
 	sum.Observations = len(rep.Observations)
 	exit = combineExit(exit, sum.ExitCode)
 	sum.ExitCode = exit
@@ -407,6 +427,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		return report.ExitInternal
 	}
 	fmt.Fprintf(stderr, "check: %s\n", sum.Requirements.Line())
+	for _, m := range undecidedFailures {
+		fmt.Fprintf(stderr, "check: %s\n", m)
+	}
 	return exit
 }
 
@@ -520,7 +543,7 @@ func nodesOf(set *events.Set) []report.Node {
 
 func observation(n int, o check.Observation) report.Observation {
 	x := report.Observation{ID: fmt.Sprintf("OBS-%04d", n), Kind: o.Kind, Imp: o.Labels, Requirements: o.Requirements,
-		Checker: o.Checker, Node: o.Node, Count: 1, Note: o.Note, Evidence: o.Instance.Evidence}
+		Checker: o.Checker, Node: o.Node, Count: max(o.Count, 1), Note: o.Note, Evidence: o.Instance.Evidence}
 	if x.Imp == nil {
 		x.Imp = []string{}
 	}

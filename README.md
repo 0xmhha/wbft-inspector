@@ -256,8 +256,10 @@ The same inputs and options give the same report except `run.started_at` and
 `run.finished_at`.
 
 Exit codes: 0 no failure, 1 a failure of a `--fail-on` severity (vectors: a
-failed case), 2 the coverage policy is not met, 3 vector files not read, 64
-usage error, 69 input unavailable, 70 internal error.
+failed case), 2 the coverage policy is not met or a failure of a `--fail-on`
+severity is undecided because its node declares a behaviour this build does
+not know (see Builds), 3 vector files not read, 64 usage error, 69 input
+unavailable, 70 internal error.
 
 ## Builds
 
@@ -277,6 +279,15 @@ node options, `commit_watchdog` changes WBFT-SM-050 and WBFT-TIMER-016, and
 `bind_prior_head` and `verify_merged_prev_seals` change no requirement this
 build decides. A node that declares only behaviours of the list keeps its
 failures of every requirement they do not change.
+
+A failure that a behaviour this build does not know may explain is not
+hidden. Besides its `CANNOT_DECIDE` instance, the report has an observation
+of kind `undecided_failure` for each node and requirement: `imp` names the
+behaviours this build does not know, `count` the failed instances and
+`evidence` the first of them. `check` prints the same line on standard
+error, and when the severity of the requirement is one of `--fail-on` it adds
+a `coverage policy` error and exits with 2 instead of 0. A node that declares
+such a behaviour but fails nothing exits cleanly.
 
 Checkers and catalog rows are registered at init time (`check.Register`,
 `catalog.Register`). Another build can compile in further packages that

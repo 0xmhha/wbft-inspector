@@ -96,6 +96,17 @@ func insertAfter(t *testing.T, recs []rec, after, like string, change rec) []rec
 // checker on them.
 func decide(t *testing.T, recs []rec) map[string]verdict.Result {
 	t.Helper()
+	out := outcome(t, recs)
+	res := map[string]verdict.Result{}
+	for id, insts := range out.Instances {
+		res[id] = verdict.Aggregate(insts)
+	}
+	return res
+}
+
+// outcome is decide without the aggregation.
+func outcome(t *testing.T, recs []rec) *check.Outcome {
+	t.Helper()
 	var buf bytes.Buffer
 	for i, r := range recs {
 		r["seq"] = json.Number(strings.TrimSpace(jsonInt(i)))
@@ -134,11 +145,7 @@ func decide(t *testing.T, recs []rec) map[string]verdict.Result {
 	if len(out.Errors) > 0 {
 		t.Fatalf("checker errors: %v", out.Errors)
 	}
-	res := map[string]verdict.Result{}
-	for id, insts := range out.Instances {
-		res[id] = verdict.Aggregate(insts)
-	}
-	return res
+	return out
 }
 
 func jsonInt(i int) string { b, _ := json.Marshal(i); return string(b) }
@@ -347,6 +354,55 @@ func TestOptionalBehavioursMakeFailuresUndecided(t *testing.T) {
 		if res[id].Verdict == verdict.Fail || res[id].Reasons[verdict.NotInBuild] == 0 {
 			t.Errorf("%s: %s, reasons %v; want the failure turned into NOT_IN_BUILD", id, res[id].Verdict, res[id].Reasons)
 		}
+	}
+}
+
+// A failure that an unknown declaration makes undecided is recorded as an
+// observation per node and requirement, with the unknown names and the
+// number of failed instances; a known behaviour adds no such observation.
+func TestUnknownBehaviourFailuresAreObserved(t *testing.T) {
+	undecided := func(out *check.Outcome) map[string]check.Observation {
+		m := map[string]check.Observation{}
+		for _, o := range out.Observations {
+			if o.Kind == check.UndecidedFailure {
+				m[o.Requirements[0]] = o
+			}
+		}
+		return m
+	}
+	// Two round entries without their timer: two failed instances.
+	r := remove(t, loadRecs(t, "round-changes.jsonl"), "15", "38")
+	r[0]["improvements"] = []any{rec{"name": "one_round0_proposal", "source": "profile"}, rec{"name": "future_option", "source": "node"}, rec{"source": "node"}}
+	out := outcome(t, r)
+	obs := undecided(out)
+	o, ok := obs["WBFT-SM-030"]
+	switch {
+	case !ok:
+		t.Fatalf("no observation for WBFT-SM-030: %+v", out.Observations)
+	case o.Count != 2 || len(o.Labels) != 1 || o.Labels[0] != "future_option" || o.Node == "" || o.Checker != "sm.round_timer_on_entry":
+		t.Errorf("observation %+v", o)
+	case !strings.Contains(o.Note, "a declaration without a name") || o.Instance.Verdict != verdict.Fail:
+		t.Errorf("note %q, instance %s", o.Note, o.Instance.Verdict)
+	}
+	for _, x := range out.Instances["WBFT-SM-030"] {
+		if x.Verdict == verdict.Fail {
+			t.Errorf("instance %s stayed FAIL", x.Key)
+		}
+	}
+	// The observations follow the order of the requirements.
+	var prev string
+	for _, o := range out.Observations {
+		if o.Kind == check.UndecidedFailure {
+			if o.Requirements[0] < prev {
+				t.Errorf("observation of %s after %s", o.Requirements[0], prev)
+			}
+			prev = o.Requirements[0]
+		}
+	}
+	r = remove(t, loadRecs(t, "round-changes.jsonl"), "15", "38")
+	r[0]["improvements"] = []any{rec{"name": "one_round0_proposal", "source": "profile"}, rec{"name": "commit_watchdog", "source": "node"}}
+	if obs := undecided(outcome(t, r)); len(obs) != 0 {
+		t.Errorf("known behaviours: %+v", obs)
 	}
 }
 
