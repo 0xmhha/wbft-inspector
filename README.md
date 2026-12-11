@@ -280,7 +280,7 @@ requirements:
 
 | Node option | Requirements it changes |
 |---|---|
-| `commit_watchdog` | WBFT-SM-050, WBFT-TIMER-016 |
+| `commit_watchdog` | WBFT-SM-050, WBFT-TIMER-015, WBFT-TIMER-016, WBFT-TIMER-017 |
 | `advance_on_commit_failure` | WBFT-SM-050, WBFT-SM-051, WBFT-SM-089, WBFT-APP-100 |
 | `reset_height_state` | WBFT-SM-028, WBFT-SM-029, WBFT-SM-051, WBFT-SM-057, WBFT-SM-080, WBFT-TIMER-015, WBFT-TIMER-017, WBFT-TIMER-041 |
 | `scan_ready_backlog` | WBFT-SM-072, WBFT-SM-073 |

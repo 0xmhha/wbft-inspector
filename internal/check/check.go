@@ -463,7 +463,10 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 // list says what it changes. Among them:
 //   - commit_watchdog: after the decision the round timer is replaced by a
 //     monitor of the decided block's import, renewed while the import is
-//     pending (WBFT-SM-050, WBFT-TIMER-016).
+//     pending (WBFT-SM-050, WBFT-TIMER-016). When the import is slower than
+//     the remaining round time, its expiry renews the monitor instead of
+//     starting round r+1 or entering (h+1, 0) after the head advanced
+//     (WBFT-TIMER-015, WBFT-TIMER-017).
 //   - bind_prior_head, verify_merged_prev_seals: a proposal takes its
 //     previous-block seals from the adopted parent and its sealing set, or
 //     checks the assembled seals against the parent before returning the
@@ -490,7 +493,7 @@ var PublicBehaviours = map[string][]string{
 	"parent_epoch_lookup":      {"WBFT-HDR-071", "WBFT-APP-003"},
 	"integer_quorum":           {"WBFT-VAL-002", "WBFT-VAL-003"},
 	"checked_proposer_policy":  {"WBFT-PARAM-032", "WBFT-PARAM-034"},
-	"commit_watchdog":          {"WBFT-SM-050", "WBFT-TIMER-016"},
+	"commit_watchdog":          {"WBFT-SM-050", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-017"},
 	"bind_prior_head":          nil,
 	"verify_merged_prev_seals": nil,
 	// A failed import of the decided block starts round r+1 and sends its

@@ -107,20 +107,32 @@ func decide(t *testing.T, recs []rec) map[string]verdict.Result {
 // outcome is decide without the aggregation.
 func outcome(t *testing.T, recs []rec) *check.Outcome {
 	t.Helper()
-	var buf bytes.Buffer
-	for i, r := range recs {
-		r["seq"] = json.Number(strings.TrimSpace(jsonInt(i)))
-		b, err := json.Marshal(r)
-		if err != nil {
+	return outcomeOfFiles(t, recs)
+}
+
+// outcomeOfFiles is outcome for the event files of several nodes, each
+// numbered on its own.
+func outcomeOfFiles(t *testing.T, files ...[]rec) *check.Outcome {
+	t.Helper()
+	var paths []string
+	dir := t.TempDir()
+	for n, recs := range files {
+		var buf bytes.Buffer
+		for i, r := range recs {
+			r["seq"] = json.Number(strings.TrimSpace(jsonInt(i)))
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			buf.Write(append(b, '\n'))
+		}
+		p := filepath.Join(dir, "events"+jsonInt(n)+".jsonl")
+		if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		buf.Write(append(b, '\n'))
+		paths = append(paths, p)
 	}
-	p := filepath.Join(t.TempDir(), "events.jsonl")
-	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	set, err := events.Load([]string{p})
+	set, err := events.Load(paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,8 +448,9 @@ func TestPublicBehavioursKeepFailures(t *testing.T) {
 }
 
 // The decided-import mitigations keep the failures of a node that declares
-// them: commit_watchdog changes only WBFT-SM-050 and WBFT-TIMER-016, and
-// bind_prior_head and verify_merged_prev_seals change no requirement.
+// them: commit_watchdog changes only WBFT-SM-050, WBFT-TIMER-015,
+// WBFT-TIMER-016 and WBFT-TIMER-017, and bind_prior_head and
+// verify_merged_prev_seals change no requirement.
 func TestMitigationBehavioursKeepFailures(t *testing.T) {
 	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
 		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
