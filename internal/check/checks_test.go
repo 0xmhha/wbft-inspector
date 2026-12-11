@@ -470,6 +470,43 @@ func TestMitigationBehavioursKeepFailures(t *testing.T) {
 	}
 }
 
+// wbftNodeOptions are the optional behaviours a wbft node declares when its
+// operator enables them (consensus.KnownImprovements less RestartSafety).
+var wbftNodeOptions = []string{
+	"commit_watchdog", "advance_on_commit_failure", "reset_height_state", "scan_ready_backlog",
+	"cancel_stale_retries", "follow_higher_rounds", "bind_prepared_certificate", "drop_unbound_extra_seals",
+	"resume_round_proposals", "refresh_round_certificates", "clear_current_extra_seals", "validate_round_proposals",
+	"cap_initial_round_timeout", "use_future_time_allowance", "limit_future_proposal_wait", "require_initial_round_budget",
+	"preserve_round_deadline", "keep_stopped_peers", "bind_fresh_proposal_author", "bind_prior_head",
+	"verify_merged_prev_seals", "check_epoch_info_presence", "defer_validator_start", "drop_legacy_inbound",
+	"prev_seal_by_parent_hash", "allow_32_byte_vanity",
+}
+
+// A node that enables one wbft node option keeps its failures of every
+// requirement the option does not change; those it changes are undecided.
+func TestNodeOptionsKeepUnrelatedFailures(t *testing.T) {
+	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
+		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
+	for _, name := range wbftNodeOptions {
+		changed, known := check.PublicBehaviours[name]
+		if !known {
+			t.Errorf("%s is not a known behaviour", name)
+		}
+		// A round entered without its timer (WBFT-SM-030, WBFT-TIMER-010).
+		r := remove(t, loadRecs(t, "round-changes.jsonl"), "15")
+		r[0]["improvements"] = append(append([]any(nil), public...), map[string]any{"name": name, "source": "node"})
+		res := decide(t, r)
+		for _, id := range []string{"WBFT-SM-030", "WBFT-TIMER-010"} {
+			switch {
+			case slices.Contains(changed, id) && (res[id].Verdict != verdict.CannotDecide || res[id].Reasons[verdict.NotInBuild] == 0):
+				t.Errorf("%s, %s: %s, reasons %v; want NOT_IN_BUILD", name, id, res[id].Verdict, res[id].Reasons)
+			case !slices.Contains(changed, id) && res[id].Verdict != verdict.Fail:
+				t.Errorf("%s, %s: %s, reasons %v; want FAIL", name, id, res[id].Verdict, res[id].Reasons)
+			}
+		}
+	}
+}
+
 func TestRegistryMatchesCatalog(t *testing.T) {
 	for _, c := range check.All() {
 		for _, id := range c.Requirements() {

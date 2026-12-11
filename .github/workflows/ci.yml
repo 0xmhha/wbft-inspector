@@ -85,8 +85,9 @@ jobs:
 
   e2e:
     # The wbft simulator writes the event streams of every scenario of its
-    # bundle (three seeds each) and the inspector must decide them without a
-    # failure; every public vector runs against the wbft adapter.
+    # bundle (three seeds each, and once per wbft node option declared on
+    # every node) and the inspector must decide them without a failure;
+    # every public vector runs against the wbft adapter.
     name: end to end
     runs-on: ubuntu-latest
     env:

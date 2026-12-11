@@ -457,7 +457,10 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 //     pair the bad-block rule released, for the node's signer only; the
 //     messages are those of the reference.
 //
-// Node options that a wbft node declares when they are enabled:
+// Node options that a wbft node declares when they are enabled
+// (consensus.KnownImprovements less the restart-safety rules). Each lists
+// the requirements whose text the option departs from; a comment in the
+// list says what it changes. Among them:
 //   - commit_watchdog: after the decision the round timer is replaced by a
 //     monitor of the decided block's import, renewed while the import is
 //     pending (WBFT-SM-050, WBFT-TIMER-016).
@@ -468,6 +471,9 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 //     one fails verification at every node. They change only where the
 //     previous seals of a proposal come from, which no checker of this
 //     build decides.
+//   - require_initial_round_budget only refuses to start a node whose
+//     round-0 timeout does not exceed the block period; a node that starts
+//     behaves as the reference.
 //
 // Parent-epoch lookup follows the requested parent chain rather than a
 // canonical index. Its declaration changes canonical-first lookup rules.
@@ -487,6 +493,70 @@ var PublicBehaviours = map[string][]string{
 	"commit_watchdog":          {"WBFT-SM-050", "WBFT-TIMER-016"},
 	"bind_prior_head":          nil,
 	"verify_merged_prev_seals": nil,
+	// A failed import of the decided block starts round r+1 and sends its
+	// ROUND-CHANGE at once.
+	"advance_on_commit_failure": {"WBFT-SM-050", "WBFT-SM-051", "WBFT-SM-089", "WBFT-APP-100"},
+	// A new sequence starts at round 0 whatever round was requested; the
+	// builder is told round 0 and the old target ROUND-CHANGE is not sent.
+	"reset_height_state": {"WBFT-SM-028", "WBFT-SM-029", "WBFT-SM-051", "WBFT-SM-057", "WBFT-SM-080",
+		"WBFT-TIMER-015", "WBFT-TIMER-017", "WBFT-TIMER-041"},
+	// The backlog keeps a source's FUTURE entries and releases its ready
+	// ones behind them.
+	"scan_ready_backlog": {"WBFT-SM-072", "WBFT-SM-073"},
+	// An expiry of a cancelled, replaced or other-view retry timer does
+	// nothing.
+	"cancel_stale_retries": {"WBFT-SM-077", "WBFT-SM-081", "WBFT-TIMER-021", "WBFT-TIMER-022"},
+	// The F+1 rule also fires when more than F+1 senders are ahead.
+	"follow_higher_rounds": {"WBFT-SM-057", "WBFT-SM-058", "WBFT-SM-089"},
+	// The prepared certificate lives and dies with the prepared pair.
+	"bind_prepared_certificate": {"WBFT-SM-024", "WBFT-SM-028", "WBFT-SM-053"},
+	// An extra seal without a target proposal is not relayed: the message
+	// ends in IGNORE instead of the OK of add_extra_seal.
+	"drop_unbound_extra_seals": {"WBFT-SM-020", "WBFT-SM-063"},
+	// A ROUND-CHANGE quorum without a proposal is relayed, and a later
+	// builder request in that round is proposed.
+	"resume_round_proposals": {"WBFT-SM-032", "WBFT-SM-058"},
+	// The highest prepared certificate of a round is chosen again after a
+	// sender replaces its ROUND-CHANGE.
+	"refresh_round_certificates": {"WBFT-SM-055", "WBFT-SM-058", "WBFT-SM-059"},
+	// The bad-block rule clears only the current height's extra seals.
+	"clear_current_extra_seals": {"WBFT-SM-024", "WBFT-SM-068"},
+	// A prepared block is validated before it is proposed again, and a
+	// future one waits on its own timer.
+	"validate_round_proposals": {"WBFT-SM-018", "WBFT-SM-059"},
+	// The round-timeout cap applies from round 0.
+	"cap_initial_round_timeout": {"WBFT-TIMER-002", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-010",
+		"WBFT-TIMER-012", "WBFT-SM-089"},
+	// The future-time allowance follows the transitions, and a future
+	// proposal waits until its time less the allowance.
+	"use_future_time_allowance": {"WBFT-TIMER-004", "WBFT-TIMER-030", "WBFT-HDR-063", "WBFT-HDR-081",
+		"WBFT-PARAM-033", "SNET-CFG-015", "SNET-SYNC-052"},
+	// A future proposal whose wait exceeds the round timeout is rejected.
+	"limit_future_proposal_wait":   {"WBFT-SM-038", "WBFT-TIMER-030", "WBFT-HDR-063"},
+	"require_initial_round_budget": nil,
+	// Accepting a proposal keeps the running round timer.
+	"preserve_round_deadline": {"WBFT-SM-039", "WBFT-SM-075", "WBFT-SM-089", "WBFT-TIMER-012", "WBFT-TIMER-023"},
+	// A paused engine drops consensus frames without a disconnect.
+	"keep_stopped_peers": {"WBFT-NET-020", "WBFT-NET-027"},
+	// A fresh proposal must be authored by its sender, and a re-proposal
+	// keeps the original author.
+	"bind_fresh_proposal_author": {"WBFT-SM-034", "WBFT-SM-037"},
+	// Header verification checks the presence of the epoch information
+	// before the seals.
+	"check_epoch_info_presence": {"WBFT-HDR-080", "WBFT-HDR-131"},
+	// The next height waits for its validator set instead of starting with
+	// an empty one.
+	"defer_validator_start": {"WBFT-SM-022", "WBFT-SM-026", "WBFT-SM-050", "WBFT-SM-051", "WBFT-SM-057",
+		"WBFT-SM-089", "WBFT-APP-040", "WBFT-TIMER-011", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-017",
+		"WBFT-TIMER-023"},
+	// A received 0x11 frame is dropped on receipt, before the stopped-engine
+	// rule and the duplicate caches.
+	"drop_legacy_inbound": {"WBFT-NET-012", "WBFT-NET-020", "WBFT-NET-023", "WBFT-NET-024", "WBFT-NET-027",
+		"WBFT-MSG-050", "WBFT-PARAM-002"},
+	// A proposal takes its previous seals from the parent found by hash.
+	"prev_seal_by_parent_hash": {"WBFT-HDR-030", "WBFT-APP-003"},
+	// An undecodable 32-byte builder extra becomes the vanity of a proposal.
+	"allow_32_byte_vanity": {"WBFT-HDR-018"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not
