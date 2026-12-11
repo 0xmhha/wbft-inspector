@@ -34,8 +34,12 @@ func TestPublicOnly(t *testing.T) {
 		{events.NodeInfo{Behaviours: defaults, Unnamed: true}, "WBFT-SM-083", false, false},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-SM-050", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-TIMER-016", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-TIMER-015", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-TIMER-017", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations...)}, "WBFT-SM-030", true, false},
 		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-SM-050", true, false},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-TIMER-015", true, false},
+		{events.NodeInfo{Behaviours: append(defaults, mitigations[1:]...)}, "WBFT-TIMER-017", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)
