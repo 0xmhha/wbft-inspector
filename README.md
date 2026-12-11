@@ -274,11 +274,41 @@ because this build cannot tell which requirements those behaviours change.
 The exception is the behaviours of `check.PublicBehaviours`, whose changed
 requirements this build knows. Among them are the restart-safety rules every
 wbft node declares: `one_round0_proposal` changes WBFT-SM-032 and
-WBFT-SM-082, and `bad_block_release_mark` changes no requirement. Of the
-node options, `commit_watchdog` changes WBFT-SM-050 and WBFT-TIMER-016, and
-`bind_prior_head` and `verify_merged_prev_seals` change no requirement this
-build decides. A node that declares only behaviours of the list keeps its
-failures of every requirement they do not change.
+WBFT-SM-082, and `bad_block_release_mark` changes no requirement. The node
+options a wbft node declares when its operator enables them change these
+requirements:
+
+| Node option | Requirements it changes |
+|---|---|
+| `commit_watchdog` | WBFT-SM-050, WBFT-TIMER-016 |
+| `advance_on_commit_failure` | WBFT-SM-050, WBFT-SM-051, WBFT-SM-089, WBFT-APP-100 |
+| `reset_height_state` | WBFT-SM-028, WBFT-SM-029, WBFT-SM-051, WBFT-SM-057, WBFT-SM-080, WBFT-TIMER-015, WBFT-TIMER-017, WBFT-TIMER-041 |
+| `scan_ready_backlog` | WBFT-SM-072, WBFT-SM-073 |
+| `cancel_stale_retries` | WBFT-SM-077, WBFT-SM-081, WBFT-TIMER-021, WBFT-TIMER-022 |
+| `follow_higher_rounds` | WBFT-SM-057, WBFT-SM-058, WBFT-SM-089 |
+| `bind_prepared_certificate` | WBFT-SM-024, WBFT-SM-028, WBFT-SM-053 |
+| `drop_unbound_extra_seals` | WBFT-SM-020, WBFT-SM-063 |
+| `resume_round_proposals` | WBFT-SM-032, WBFT-SM-058 |
+| `refresh_round_certificates` | WBFT-SM-055, WBFT-SM-058, WBFT-SM-059 |
+| `clear_current_extra_seals` | WBFT-SM-024, WBFT-SM-068 |
+| `validate_round_proposals` | WBFT-SM-018, WBFT-SM-059 |
+| `cap_initial_round_timeout` | WBFT-TIMER-002, WBFT-TIMER-005, WBFT-TIMER-006, WBFT-TIMER-010, WBFT-TIMER-012, WBFT-SM-089 |
+| `use_future_time_allowance` | WBFT-TIMER-004, WBFT-TIMER-030, WBFT-HDR-063, WBFT-HDR-081, WBFT-PARAM-033, SNET-CFG-015, SNET-SYNC-052 |
+| `limit_future_proposal_wait` | WBFT-SM-038, WBFT-TIMER-030, WBFT-HDR-063 |
+| `require_initial_round_budget` | none (it only refuses to start) |
+| `preserve_round_deadline` | WBFT-SM-039, WBFT-SM-075, WBFT-SM-089, WBFT-TIMER-012, WBFT-TIMER-023 |
+| `keep_stopped_peers` | WBFT-NET-020, WBFT-NET-027 |
+| `bind_fresh_proposal_author` | WBFT-SM-034, WBFT-SM-037 |
+| `bind_prior_head` | none this build decides |
+| `verify_merged_prev_seals` | none this build decides |
+| `check_epoch_info_presence` | WBFT-HDR-080, WBFT-HDR-131 |
+| `defer_validator_start` | WBFT-SM-022, WBFT-SM-026, WBFT-SM-050, WBFT-SM-051, WBFT-SM-057, WBFT-SM-089, WBFT-APP-040, WBFT-TIMER-011, WBFT-TIMER-015, WBFT-TIMER-016, WBFT-TIMER-017, WBFT-TIMER-023 |
+| `drop_legacy_inbound` | WBFT-NET-012, WBFT-NET-020, WBFT-NET-023, WBFT-NET-024, WBFT-NET-027, WBFT-MSG-050, WBFT-PARAM-002 |
+| `prev_seal_by_parent_hash` | WBFT-HDR-030, WBFT-APP-003 |
+| `allow_32_byte_vanity` | WBFT-HDR-018 |
+
+A node that declares only behaviours of the list keeps its failures of every
+requirement they do not change.
 
 A failure that a behaviour this build does not know may explain is not
 hidden. Besides its `CANNOT_DECIDE` instance, the report has an observation
