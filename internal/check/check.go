@@ -566,6 +566,10 @@ var PublicBehaviours = map[string][]string{
 	// is still armed for the current round, which is r+1, so WBFT-SM-052
 	// holds.
 	"advance_on_commit_header_failure": {"WBFT-SM-049", "WBFT-SM-050", "WBFT-SM-051"},
+	// A peer that sent more than a limit of frames whose signature cannot
+	// be recovered within a window is disconnected (close cause
+	// invalid_signatures), where WBFT-NET-044 keeps it connected.
+	"disconnect_invalid_signers": {"WBFT-NET-044"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not

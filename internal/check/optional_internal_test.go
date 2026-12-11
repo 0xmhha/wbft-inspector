@@ -5,6 +5,8 @@ import (
 
 	"github.com/0xmhha/wbft-inspector/internal/catalog"
 	"github.com/0xmhha/wbft-inspector/internal/events"
+	"github.com/0xmhha/wbft-inspector/internal/frames"
+	"github.com/0xmhha/wbft-inspector/internal/verdict"
 )
 
 // TestPublicOnly: a failure stays a verdict only on a node whose every
@@ -48,6 +50,10 @@ func TestPublicOnly(t *testing.T) {
 		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-051", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-SM-052", true, false},
 		{events.NodeInfo{Behaviours: append(defaults, "advance_on_commit_header_failure")}, "WBFT-TIMER-016", true, false},
+		// disconnect_invalid_signers disconnects a peer that sent too many
+		// frames with an unrecoverable signature (WBFT-NET-044 keeps it).
+		{events.NodeInfo{Behaviours: append(defaults, "disconnect_invalid_signers")}, "WBFT-NET-044", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "disconnect_invalid_signers")}, "WBFT-NET-043", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)
@@ -61,6 +67,33 @@ func TestPublicOnly(t *testing.T) {
 			if _, ok := catalog.Lookup(id); !ok {
 				t.Errorf("%s: %s is not a requirement of the catalog", b, id)
 			}
+		}
+	}
+}
+
+// TestDisconnectInvalidSignersUndecidesNoKickRule: a failure of WBFT-NET-044
+// (a node does not disconnect a peer for an ignored message) on a node that
+// declares disconnect_invalid_signers is undecided (NOT_IN_BUILD), and a
+// failure of a neighbouring frame rule stays a failure. Without the option
+// the WBFT-NET-044 failure is kept.
+func TestDisconnectInvalidSignersUndecidesNoKickRule(t *testing.T) {
+	defaults := []string{"one_round0_proposal", "bad_block_release_mark"}
+	for _, c := range []struct {
+		behaviours []string
+		req        string
+		want       verdict.Verdict
+	}{
+		{append(defaults, "disconnect_invalid_signers"), "WBFT-NET-044", verdict.CannotDecide},
+		{append(defaults, "disconnect_invalid_signers"), "WBFT-NET-043", verdict.Fail},
+		{defaults, "WBFT-NET-044", verdict.Fail},
+	} {
+		r := &frames.Record{Input: "frames", Node: "0xaa", Run: "r", Seq: 1}
+		in := &Inputs{Events: &events.Set{Nodes: map[string]*events.NodeInfo{"0xaa": {Address: "0xaa", Optional: true, Behaviours: c.behaviours}}}}
+		out := &Outcome{Instances: map[string][]verdict.Instance{c.req: {FrameInstance(c.req, r, verdict.Fail, "", "the node closed the stream")}}}
+		applyOptional(in, out)
+		got := out.Instances[c.req][0]
+		if got.Verdict != c.want || c.want == verdict.CannotDecide && got.Reason != verdict.NotInBuild {
+			t.Errorf("%v %s: %s (%s), want %s", c.behaviours, c.req, got.Verdict, got.Reason, c.want)
 		}
 	}
 }

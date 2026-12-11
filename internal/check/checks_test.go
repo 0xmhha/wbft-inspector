@@ -493,6 +493,7 @@ var wbftNodeOptions = []string{
 	"preserve_round_deadline", "keep_stopped_peers", "bind_fresh_proposal_author", "bind_prior_head",
 	"verify_merged_prev_seals", "check_epoch_info_presence", "defer_validator_start", "drop_legacy_inbound",
 	"prev_seal_by_parent_hash", "allow_32_byte_vanity", "advance_on_commit_header_failure",
+	"disconnect_invalid_signers",
 }
 
 // A node that enables one wbft node option keeps its failures of every
