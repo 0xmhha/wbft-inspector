@@ -32,13 +32,13 @@ func retryArm(x *events.Event) bool {
 type retryRC struct{ check.Base }
 
 func (c retryRC) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
-	targets := map[[3]string]string{} // run, engine run, gen -> remembered round
+	targets := map[[4]string]string{} // node, run, engine run, gen -> remembered round
 	member := check.Members(in)
 	check.Walk(in, func(r *events.Run, i int, st *events.State) {
 		e := r.Events[i]
 		run, _ := e.Int("engine_run")
 		gen, _ := e.Int("gen")
-		k := [3]string{r.ID, fmt.Sprint(run), fmt.Sprint(gen)}
+		k := [4]string{r.Node, r.ID, fmt.Sprint(run), fmt.Sprint(gen)}
 		if retryArm(e) {
 			targets[k] = e.Str("target_round")
 			return
