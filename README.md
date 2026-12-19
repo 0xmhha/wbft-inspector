@@ -308,6 +308,7 @@ requirements:
 | `allow_32_byte_vanity` | WBFT-HDR-018 |
 | `advance_on_commit_header_failure` | WBFT-SM-049, WBFT-SM-050, WBFT-SM-051 |
 | `disconnect_invalid_signers` | WBFT-NET-044 |
+| `pause_on_resync` | SNET-SYNC-030 |
 
 A node that declares only behaviours of the list keeps its failures of every
 requirement they do not change.

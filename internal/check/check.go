@@ -570,6 +570,10 @@ var PublicBehaviours = map[string][]string{
 	// be recovered within a window is disconnected (close cause
 	// invalid_signatures), where WBFT-NET-044 keeps it connected.
 	"disconnect_invalid_signers": {"WBFT-NET-044"},
+	// The core is also stopped during a synchronisation after the first one
+	// that reports a gap of at least a minimum, where SNET-SYNC-030 stops it
+	// only before the first synchronisation completed.
+	"pause_on_resync": {"SNET-SYNC-030"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not

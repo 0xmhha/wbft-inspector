@@ -54,6 +54,10 @@ func TestPublicOnly(t *testing.T) {
 		// frames with an unrecoverable signature (WBFT-NET-044 keeps it).
 		{events.NodeInfo{Behaviours: append(defaults, "disconnect_invalid_signers")}, "WBFT-NET-044", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "disconnect_invalid_signers")}, "WBFT-NET-043", true, false},
+		// pause_on_resync stops the core during a synchronisation after the
+		// first one, which SNET-SYNC-030 forbids.
+		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-030", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-031", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)
