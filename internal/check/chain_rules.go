@@ -10,6 +10,7 @@ import (
 
 	"github.com/0xmhha/wbft-inspector/internal/events"
 	"github.com/0xmhha/wbft-inspector/internal/spec/message"
+	"github.com/0xmhha/wbft-inspector/internal/spec/params"
 	"github.com/0xmhha/wbft-inspector/internal/verdict"
 )
 
@@ -93,6 +94,10 @@ func chainRuleReason(in *Inputs, h *heights, node *events.NodeInfo, x verdict.In
 		var r verdict.Reason
 		var n string
 		switch {
+		case name == "blsRandao" && x.Requirement == "WBFT-HDR-060" && OrderRevealChainID(in.Config) == nil:
+			// The order check applied no reveal (H18), and the steps it
+			// applied do not read it.
+			continue
 		case !ok:
 			r, n = verdict.MissingData, fmt.Sprintf("chain rule %s, active from height %s, changes %s, and the instance has no height", name, from, x.Requirement)
 		case at.Cmp(from) < 0 && !configRevealBelow(in, name, x.Requirement, at):
@@ -123,6 +128,18 @@ func chainRuleReason(in *Inputs, h *heights, node *events.NodeInfo, x verdict.In
 // configuration given, so a lower one contradicts the node from there on.
 func configRevealBelow(in *Inputs, name, req string, at *big.Int) bool {
 	return name == "blsRandao" && req == "WBFT-HDR-014" && in.Config != nil && in.Config.BLSRandaoAt != nil && at.Cmp(in.Config.BLSRandaoAt) >= 0
+}
+
+// OrderRevealChainID is the chain id with which the proposal order check
+// (WBFT-HDR-060) applies the ECDSA randao reveal (step H18), or nil when it
+// applies no reveal: without a chain configuration or its chain id, and
+// with a blsRandao activation, for which frame-only evidence has neither a
+// checked parent nor a BLS verifier.
+func OrderRevealChainID(cfg *params.Config) *big.Int {
+	if cfg == nil || cfg.BLSRandaoAt != nil {
+		return nil
+	}
+	return cfg.ChainID
 }
 
 // heights finds the block height an instance concerns, from its key:
