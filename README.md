@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 58 of them have a checker in this version; the other 12
+pinned specification. 59 of them have a checker in this version; the other 11
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -677,6 +677,21 @@ exactly the messages the rule rejects (a block of another number, or a hash
 other than the prepared digest) and stored (rows 24 to 28) the others, and
 fails otherwise. The signer is not used, so a message of a chain-bound
 signing domain is judged too.
+With the event stream of the same run, WBFT-SM-059 (with the ROUND-CHANGEs
+stored for the view and the highest prepared certificate, the proposer runs
+`is_justified` and sends nothing when it fails, or a PRE-PREPARE with them
+when it holds): one instance per ROUND-CHANGE outcome of row 26 or 27. The
+stored ROUND-CHANGEs are rebuilt from the node's outcomes of rows 24 to 28
+for the view up to that outcome, one per source, with their payloads from
+the dump and `highest_prepared_*` as WBFT-SM-055 sets it; the set is
+complete when the event run lost nothing, the dump dropped nothing, and the
+engine run entered the sequence before. Row 26 needs the node's PRE-PREPARE
+broadcast in the step, justified for its view and carrying the stored
+sources and the highest certificate's PREPAREs (a difference fails with a
+complete set and is undecided otherwise). Row 27 fails with a PRE-PREPARE in
+the step, is undecided without a prepared block among the stored messages
+(the proposal is the pending request), and with one and a complete set
+fails when `is_justified` holds.
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -789,7 +804,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -040, -044, -059, -064), the `MAY`
+captures (WBFT-SM-035, -040, -044, -064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
