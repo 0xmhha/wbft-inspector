@@ -227,8 +227,11 @@ with 1 when a dump has a problem. `check --frames DIR` decides the frame
 checkers (see [Coverage](#coverage)) and reports the format problems of the
 dump as errors.
 
-Recorded application sync sources use `sync_trace` version 1 and
-`sync_control` notifications and handling records. A snapshot declaration
+Recorded application sync sources use `sync_trace` version 1 or 2 and
+`sync_control` notifications and handling records. A node with
+`pause_on_resync` declares version 2; its exported handling records carry
+the same fields as those of version 1, and a later version is refused. A
+snapshot declaration
 can share the scheduler or cache declaration row. The reader checks closed
 metadata, snapshot counts, logical request and handling identities, and the
 exact journal sequence, segment and offset of a retained original request.
