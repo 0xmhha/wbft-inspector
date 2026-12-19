@@ -62,6 +62,9 @@ func TestPublicOnly(t *testing.T) {
 		// signature has a high S, which WBFT-CRYPTO-014 accepts.
 		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-CRYPTO-014", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-MSG-003", true, true},
+		// The equivocation check recovers the received frames itself and
+		// accepts a high S, so a pair may hold a message the node ignored.
+		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-SEC-041", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-NET-043", true, false},
 		// require_canonical_round_changes ignores a received ROUND-CHANGE
 		// whose re-encoding differs from its bytes, which WBFT-MSG-032 and
