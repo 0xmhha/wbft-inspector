@@ -10,6 +10,7 @@ package check
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -645,6 +646,9 @@ func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 	return true, changes
 }
 
+// nodeAddress is a node address in any letter case.
+var nodeAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
+
 // applyOptional handles failures on nodes that declared optional
 // behaviours (see Explainer). A failure that a behaviour this build does
 // not know may explain becomes CANNOT_DECIDE and is also recorded as an
@@ -672,6 +676,11 @@ func applyOptional(in *Inputs, out *Outcome) {
 	declared := map[[2]string]*events.NodeInfo{} // node, run -> its declarations
 	nodeOf := func(x verdict.Instance) *events.NodeInfo {
 		node := in.Events.Nodes[x.Node]
+		if node == nil && nodeAddress.MatchString(x.Node) {
+			// A header copy carries the label given (--header-node); an
+			// address names the same node in any letter case.
+			node = in.Events.Nodes[strings.ToLower(x.Node)]
+		}
 		run, ok := instanceRun(x.Key)
 		if node == nil || !ok {
 			return node

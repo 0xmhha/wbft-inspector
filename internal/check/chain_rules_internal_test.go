@@ -189,3 +189,38 @@ func TestChainRulesTable(t *testing.T) {
 		}
 	}
 }
+
+// TestHeaderLabelOfNodeAddress: a header copy is judged by the declarations
+// of the node whose address its label (--header-node) is, in any letter
+// case; a label that is not a node's address, such as the default "rpc",
+// binds the copy to no node, so its failures stay.
+func TestHeaderLabelOfNodeAddress(t *testing.T) {
+	node := "0x" + strings.Repeat("ab", 20)
+	start := map[string]json.RawMessage{
+		"impl":             json.RawMessage(`"wbft"`),
+		"improvements":     json.RawMessage(`[{"name":"one_round0_proposal","source":"profile"},{"name":"bad_block_release_mark","source":"profile"}]`),
+		"rule_activations": json.RawMessage(`{"blsRandao":"12"}`),
+	}
+	set := &events.Set{Nodes: map[string]*events.NodeInfo{}, UnknownKinds: map[string]int{}}
+	set.Add(events.Input{ID: "ev"}, &events.Run{Node: node, ID: "r", Input: "ev", Events: []*events.Event{
+		{Input: "ev", Line: 1, Node: node, Run: "r", Seq: 1, Kind: "NODE_START", F: start}}})
+	for _, c := range []struct {
+		label  string
+		v      verdict.Verdict
+		reason verdict.Reason
+	}{
+		{node, verdict.CannotDecide, verdict.InconsistentInput},
+		{"0x" + strings.Repeat("AB", 20), verdict.CannotDecide, verdict.InconsistentInput},
+		{"0x" + strings.Repeat("aB", 20), verdict.CannotDecide, verdict.InconsistentInput},
+		{"rpc", verdict.Fail, ""},
+	} {
+		in := &Inputs{Events: set, Config: &params.Config{ChainID: big.NewInt(1)}}
+		x := verdict.Instance{Requirement: "WBFT-HDR-014", Node: c.label, Key: "header:00000000000000000020:WBFT-HDR-014", Verdict: verdict.Fail, Message: "failed"}
+		out := &Outcome{Instances: map[string][]verdict.Instance{"WBFT-HDR-014": {x}}}
+		applyOptional(in, out)
+		got := out.Instances["WBFT-HDR-014"][0]
+		if got.Verdict != c.v || got.Reason != c.reason {
+			t.Errorf("label %s: %s %s, want %s %s", c.label, got.Verdict, got.Reason, c.v, c.reason)
+		}
+	}
+}
