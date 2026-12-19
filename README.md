@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 50 of them have a checker in this version; the other 20
+pinned specification. 51 of them have a checker in this version; the other 19
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -600,6 +600,15 @@ pair, and a pair with `prepared_round == round` whose frames have the cause
 `retry`, are the exceptions; two other different pairs fail; a pair
 followed by a message without one is undecided (`OBSERVER_SCOPE`), since
 the bad-block rule may have removed it.
+WBFT-SM-088 (a ROUND-CHANGE with a prepared pair carries the prepared
+block, whose hash is the prepared digest and whose number is the
+sequence, and exactly `Q` PREPAREs from different sources for the prepared
+round and digest) is decided from the same frames, one instance per own
+ROUND-CHANGE with a pair (a prepared round and a non-zero digest) in a run.
+A broken condition fails, including a block or a justification PREPARE that
+does not decode. `Q` is `quorum_size(|V(h)|)` with the headers and the chain
+configuration, else the quorum of the node's `QUORUM` records of the
+sequence; without either the count is undecided (`MISSING_DATA`).
 With the event stream of the same run, WBFT-SM-085 (a PRE-PREPARE a node
 sends has `proposal.number == sequence`, and its PREPAREs and COMMITs for a
 view carry the hash of the proposal it accepted for that view): one instance
@@ -690,7 +699,7 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
--084, -088), the `MAY`
+-084), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
