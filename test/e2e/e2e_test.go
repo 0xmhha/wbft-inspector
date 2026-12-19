@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xmhha/wbft/codec"
 	"github.com/0xmhha/wbft/conformance/sim"
 	"github.com/0xmhha/wbft/crypto/bls"
 	"github.com/0xmhha/wbft/crypto/keccak"
+	"github.com/0xmhha/wbft/types"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -58,7 +60,8 @@ func testKeys() []sim.Validator {
 }
 
 // chainConfig writes the consensus part of the chain configuration of a
-// scenario, with the simulator's defaults for parameters left at zero.
+// scenario, with the simulator's defaults for parameters left at zero and
+// the simulator's chain id (the randao reveal of a header signs it).
 func chainConfig(t *testing.T, dir string, p sim.Params) string {
 	t.Helper()
 	w := map[string]any{"requestTimeoutSeconds": p.RequestTimeoutSeconds, "blockPeriodSeconds": p.BlockPeriodSeconds,
@@ -75,7 +78,7 @@ func chainConfig(t *testing.T, dir string, p sim.Params) string {
 	if p.MaxRequestTimeoutSeconds != nil {
 		w["maxRequestTimeoutSeconds"] = *p.MaxRequestTimeoutSeconds
 	}
-	b, err := json.Marshal(map[string]any{"config": map[string]any{"chainId": 1, "anzeon": map[string]any{"wbft": w}}})
+	b, err := json.Marshal(map[string]any{"config": map[string]any{"chainId": sim.ChainID, "anzeon": map[string]any{"wbft": w}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +87,76 @@ func chainConfig(t *testing.T, dir string, p sim.Params) string {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// exportFrames exports the message journal of every honest node in
+// journals (a sim.Output.JournalDir) as an R-01 frame dump with the
+// wbft-journal command journalBin, one directory per node under dir, and
+// returns the directories of the dumps that hold a writer run. An
+// adversary of the scenario rewrites what its node sends, so its dump is
+// not an honest node's record and is left out. The simulator can leave a
+// node's journal without records (a stopped proposer, a node's earlier
+// incarnation); such a node has no frame dump.
+func exportFrames(t *testing.T, journalBin, journals, dir string, sc sim.Scenario) (dumps []string, empty int) {
+	t.Helper()
+	nodes, _, err := sim.ReadJournalDir(journals)
+	if err != nil || len(nodes) == 0 {
+		t.Fatalf("journals in %s: %d nodes, %v", journals, len(nodes), err)
+	}
+	adversary := map[string]bool{}
+	for _, a := range sc.Adversaries {
+		adversary[fmt.Sprintf("%x", a.Node[:])] = true
+	}
+	for _, n := range nodes {
+		if adversary[filepath.Base(n)] {
+			continue
+		}
+		o := filepath.Join(dir, filepath.Base(n))
+		cmd := exec.Command(journalBin, "export", "--format", "r01", "--dir", n, "--out", o)
+		b, err := cmd.Output()
+		var res struct {
+			Runs []json.RawMessage `json:"runs"`
+		}
+		if err != nil || json.Unmarshal(b, &res) != nil {
+			t.Fatalf("export the journal of %s: %v\n%s", filepath.Base(n), err, b)
+		}
+		if len(res.Runs) == 0 {
+			empty++
+			continue
+		}
+		dumps = append(dumps, o)
+	}
+	return dumps, empty
+}
+
+// writeBlocks writes the blocks of a chain from genesis as the block RLP
+// files that --blocks reads and returns their directory.
+func writeBlocks(t *testing.T, dir string, chain []*types.Block) string {
+	t.Helper()
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for n, b := range chain {
+		raw, err := codec.EncodeBlock(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%012d.rlp", n)), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// buildJournal compiles the wbft-journal command of the pinned wbft.
+func buildJournal(t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "wbft-journal")
+	cmd := exec.Command("go", "build", "-o", bin, "github.com/0xmhha/wbft/cmd/wbft-journal")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build wbft-journal: %v\n%s", err, b)
+	}
+	return bin
 }
 
 type result struct {
@@ -163,33 +236,52 @@ func scenarios(keys []sim.Validator) []sim.Template {
 }
 
 // TestSimulatorEvents runs every scenario of the simulator, writes the event
-// streams of all nodes, checks them with the inspector and requires that no
-// requirement fails and that every report follows the schema. It prints
-// which requirements of A-05 and A-06 were decided.
+// streams and the message journals of all nodes, checks the streams with
+// the inspector together with the R-01 frame dumps of the journals and the
+// blocks of the run's chain, and requires that no requirement fails and
+// that every report follows the schema. It prints which requirements of
+// A-05 and A-06 were decided.
 func TestSimulatorEvents(t *testing.T) {
 	bls.SetParallelism(1)
-	bin := build(t, t.TempDir(), "./cmd/wbft-inspector", "wbft-inspector")
+	tools := t.TempDir()
+	bin := build(t, tools, "./cmd/wbft-inspector", "wbft-inspector")
+	journalBin := buildJournal(t, tools)
 	sch := schema(t)
 	keys := testKeys()
 	n := seeds(t)
 	decided := map[string]map[string]int{} // requirement -> verdict -> reports
 	checkers := map[string]string{}
-	runs := 0
+	runs, frameRuns, emptyJournals := 0, 0, 0
 	for _, tmpl := range scenarios(keys) {
 		for seed := int64(1); seed <= int64(n); seed++ {
 			name := fmt.Sprintf("%s-%d", tmpl.Name, seed)
 			sc := tmpl.Make(seed, keys)
 			dir := t.TempDir()
-			evDir := filepath.Join(dir, "events")
-			res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: evDir})
+			evDir, jDir := filepath.Join(dir, "events"), filepath.Join(dir, "journals")
+			res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: evDir, JournalDir: jDir})
 			if err != nil {
 				t.Fatalf("%s: simulation: %v", name, err)
 			}
 			if len(res.Violations) > 0 {
 				t.Fatalf("%s: the simulator reports violations: %v", name, res.Violations)
 			}
+			if len(res.Chain) < 2 {
+				t.Fatalf("%s: chain of %d blocks", name, len(res.Chain))
+			}
 			out := filepath.Join(dir, "report.json")
-			cmd := exec.Command(bin, "check", "--events", evDir, "--chain-config", chainConfig(t, dir, sc.Params), "--out", out)
+			args := []string{"check", "--events", evDir, "--chain-config", chainConfig(t, dir, sc.Params),
+				"--blocks", writeBlocks(t, filepath.Join(dir, "blocks"), res.Chain), "--from", "1", "--to", strconv.Itoa(len(res.Chain) - 1),
+				"--header-node", "simulator-chain", "--out", out}
+			dumps, empty := exportFrames(t, journalBin, jDir, filepath.Join(dir, "frames"), sc)
+			if len(dumps) == 0 {
+				t.Fatalf("%s: no node journal holds records", name)
+			}
+			for _, f := range dumps {
+				args = append(args, "--frames", f)
+			}
+			frameRuns += len(dumps)
+			emptyJournals += empty
+			cmd := exec.Command(bin, args...)
 			msg, err := cmd.CombinedOutput()
 			rep := readReport(t, sch, out)
 			if err != nil || rep.Summary.ExitCode != 0 {
@@ -240,10 +332,15 @@ func TestSimulatorEvents(t *testing.T) {
 	}
 	t.Logf("%d reports: %d requirements PASS in at least one scenario, %d only undecided (%s), %d without a checker",
 		runs, len(passed), len(undecided), strings.Join(undecided, " "), len(notRun))
+	t.Logf("%d frame dumps; %d node journals without records", frameRuns, emptyJournals)
 	// Requirements every run of the bundle exercises; a checker that stops
-	// deciding them is a regression of the inspector or of the event stream.
-	for _, id := range []string{"WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-030", "WBFT-SM-039",
-		"WBFT-SM-043", "WBFT-SM-046", "WBFT-SM-048", "WBFT-SM-050", "WBFT-SM-057", "WBFT-SM-077", "WBFT-SM-089", "WBFT-TIMER-002",
+	// deciding them is a regression of the inspector, of the event stream,
+	// of the frame dump or of the blocks. The frame checkers (WBFT-SM-083,
+	// -085, -087, WBFT-NET-011, -043) and the header checkers (WBFT-ENC-021,
+	// WBFT-HDR-011, WBFT-SM-003) need the dumps and the blocks.
+	for _, id := range []string{"WBFT-ENC-021", "WBFT-HDR-011", "WBFT-NET-011", "WBFT-NET-043", "WBFT-SM-003", "WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-030", "WBFT-SM-039",
+		"WBFT-SM-043", "WBFT-SM-046", "WBFT-SM-048", "WBFT-SM-050", "WBFT-SM-057", "WBFT-SM-077", "WBFT-SM-083", "WBFT-SM-085",
+		"WBFT-SM-087", "WBFT-SM-089", "WBFT-TIMER-002",
 		"WBFT-TIMER-003", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-007", "WBFT-TIMER-010", "WBFT-TIMER-012",
 		"WBFT-TIMER-013", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-018", "WBFT-TIMER-020", "WBFT-TIMER-021",
 		"WBFT-TIMER-022", "WBFT-TIMER-023", "WBFT-TIMER-030", "WBFT-TIMER-031", "WBFT-TIMER-041"} {
