@@ -274,6 +274,10 @@ with the reason `NOT_IN_BUILD` instead of being decided. When a node declares
 optional behaviours (a non-empty `improvements` list in `NODE_START`, or an
 `imp` field on an event), a failure on that node is also `NOT_IN_BUILD`,
 because this build cannot tell which requirements those behaviours change.
+A failure of an event or a frame of a run counts only what the node
+declared in that run, so a behaviour enabled in one run does not hide the
+failures of another; a failure of a run whose `NODE_START` the input does
+not hold, and one not of a run, count what the node declared in any run.
 The exception is the behaviours of `check.PublicBehaviours`, whose changed
 requirements this build knows. Among them are the restart-safety rules every
 wbft node declares: `one_round0_proposal` changes WBFT-SM-032 and

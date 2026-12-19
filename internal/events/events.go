@@ -486,6 +486,30 @@ func (s *Set) note(e *Event) {
 		n = &NodeInfo{Address: e.Node}
 		s.Nodes[e.Node] = n
 	}
+	n.declare(e)
+}
+
+// RunNode returns what node declared in its run with the ID run: the
+// NODE_START records and imp fields of that node's runs with the ID. It
+// reports false when none of those runs has a NODE_START record, so that
+// the run's declarations are not known.
+func (s *Set) RunNode(node, run string) (*NodeInfo, bool) {
+	n := &NodeInfo{Address: node}
+	started := false
+	for _, r := range s.Runs {
+		if r.Node != node || r.ID != run {
+			continue
+		}
+		for _, e := range r.Events {
+			n.declare(e)
+			started = started || e.Kind == "NODE_START"
+		}
+	}
+	return n, started
+}
+
+// declare adds the declarations of e to the node.
+func (n *NodeInfo) declare(e *Event) {
 	if len(e.Imp) > 0 {
 		n.Optional, n.Unnamed = true, true
 	}

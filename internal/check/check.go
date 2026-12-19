@@ -389,6 +389,20 @@ func eventRun(key string) (string, bool) {
 	return rest[:i], true
 }
 
+// instanceRun returns the run of an instance key of an event or a frame
+// record ("event:<run>:<seq>", "frame:<run>:<seq>").
+func instanceRun(key string) (string, bool) {
+	if run, ok := eventRun(key); ok {
+		return run, true
+	}
+	rest, ok := strings.CutPrefix(key, "frame:")
+	i := strings.LastIndexByte(rest, ':')
+	if !ok || i < 0 {
+		return "", false
+	}
+	return rest[:i], true
+}
+
 // executionInputs keeps optional-event filtering without allowing unsupported
 // logs to suppress an observer's independently supplied frame input.
 func executionInputs(in *Inputs, c Checker, observationOnly bool) (*Inputs, []*events.Run) {
@@ -619,10 +633,31 @@ func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 // behaviours (see Explainer). A failure that a behaviour this build does
 // not know may explain becomes CANNOT_DECIDE and is also recorded as an
 // UndecidedFailure observation per node and requirement, so that a report
-// without decided failures still shows it.
+// without decided failures still shows it. A failure of an event or a
+// frame of a run is judged by what the node declared in that run, so a
+// behaviour of one run does not hide the failures of another; any other
+// failure, and one of a run whose NODE_START the input does not hold, by
+// what the node declared in all runs.
 func applyOptional(in *Inputs, out *Outcome) {
 	if in.Events == nil {
 		return
+	}
+	declared := map[[2]string]*events.NodeInfo{} // node, run -> its declarations
+	nodeOf := func(x verdict.Instance) *events.NodeInfo {
+		node := in.Events.Nodes[x.Node]
+		run, ok := instanceRun(x.Key)
+		if node == nil || !ok {
+			return node
+		}
+		k := [2]string{x.Node, run}
+		if n, seen := declared[k]; seen {
+			return n
+		}
+		if n, started := in.Events.RunNode(x.Node, run); started {
+			node = n
+		}
+		declared[k] = node
+		return node
 	}
 	ex := currentExplainer()
 	reqs := make([]string, 0, len(out.Instances))
@@ -635,8 +670,12 @@ func applyOptional(in *Inputs, out *Outcome) {
 		kept := insts[:0]
 		undecided := map[string]*Observation{}
 		for _, x := range insts {
-			node := retryOptionalNode(in, x)
-			if x.Verdict != verdict.Fail || node == nil || !node.Optional {
+			if x.Verdict != verdict.Fail {
+				kept = append(kept, x)
+				continue
+			}
+			node := retryOptionalNode(in, x, nodeOf(x))
+			if node == nil || !node.Optional {
 				kept = append(kept, x)
 				continue
 			}

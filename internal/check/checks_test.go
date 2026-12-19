@@ -551,3 +551,38 @@ func TestRegistryMatchesCatalog(t *testing.T) {
 		}
 	}
 }
+
+// A node's declarations count only for the run that made them: a node that
+// declared a behaviour in one run and only the public defaults in a later
+// run keeps the failures of the later run. A failure of a run whose
+// declarations the input does not hold (no NODE_START) stays undecided.
+func TestOptionalBehavioursScopedToRun(t *testing.T) {
+	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
+		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
+	for _, other := range []string{"cap_initial_round_timeout", "unknown_option"} {
+		first := loadRecs(t, "round-changes.jsonl")
+		for _, r := range first {
+			r["run"] = "first"
+		}
+		first[0]["improvements"] = append(append([]any(nil), public...), map[string]any{"name": other, "source": "node"})
+		second := remove(t, loadRecs(t, "round-changes.jsonl"), "15")
+		for _, r := range second {
+			r["run"] = "second"
+		}
+		second[0]["improvements"] = append([]any(nil), public...)
+		out := outcomeOfFiles(t, first, second)
+		for _, id := range []string{"WBFT-SM-030", "WBFT-TIMER-010"} {
+			if res := verdict.Aggregate(out.Instances[id]); res.Verdict != verdict.Fail {
+				t.Errorf("%s in the first run, %s: %s, reasons %v; want FAIL", other, id, res.Verdict, res.Reasons)
+			}
+		}
+		// Without the later run's NODE_START its declarations are not known.
+		second = second[1:]
+		out = outcomeOfFiles(t, first, second)
+		for _, id := range []string{"WBFT-TIMER-010"} {
+			if res := verdict.Aggregate(out.Instances[id]); res.Verdict == verdict.Fail || res.Reasons[verdict.NotInBuild] == 0 {
+				t.Errorf("%s in the first run, %s without the later NODE_START: %s, reasons %v; want NOT_IN_BUILD", other, id, res.Verdict, res.Reasons)
+			}
+		}
+	}
+}
