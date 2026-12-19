@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 47 of them have a checker in this version; the other 23
+pinned specification. 48 of them have a checker in this version; the other 22
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -469,6 +469,19 @@ processed (`MSG_OUTCOME` check `PROCESS`, rows 17/18 and 20 to 22) in the
 engine run in which it decided that hash in that view, or by a valid extra
 seal for the view and hash (`EXTRA_SEAL` store or ignore). An unknown
 `V(h)` is `MISSING_ANCESTOR`.
+
+With the event stream, the headers and the chain configuration, WBFT-SM-047
+(`decide` sets the state to Committed and then builds the seal lists from
+the node's message sets, each sealer `index_of(V(h), source)`): one instance
+per `FINALIZE_HANDOVER`. The decided view is the one of the `STATE` to
+Committed of the step, which must come before the handover; the handover
+must name that view's number and round. The message sets are the node's
+processed votes of the view in the same engine run (`MSG_OUTCOME` check
+`PROCESS`): the PREPAREs of rows 17/18 up to the step of the last `STATE` to
+Prepared of the view, and the COMMITs of rows 20 to 22 up to the decision
+step. Each sealer list must be the ascending indices of their sources in
+`V(h)`. A view resumed from the write-ahead log (no `STATE` to Prepared in
+the engine run) is undecided (`MISSING_DATA`), as for WBFT-SM-048.
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -648,7 +661,7 @@ streams do not exercise it.
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084, -088), headers or node RPC
-(WBFT-SM-026, -047, -067), the `MAY`
+(WBFT-SM-026, -067), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
