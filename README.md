@@ -382,7 +382,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 44 of them have a checker in this version; the other 26
+pinned specification. 45 of them have a checker in this version; the other 25
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -526,6 +526,18 @@ pair, and a pair with `prepared_round == round` whose frames have the cause
 `retry`, are the exceptions; two other different pairs fail; a pair
 followed by a message without one is undecided (`OBSERVER_SCOPE`), since
 the bad-block rule may have removed it.
+With the event stream of the same run, WBFT-SM-085 (a PRE-PREPARE a node
+sends has `proposal.number == sequence`, and its PREPAREs and COMMITs for a
+view carry the hash of the proposal it accepted for that view): one instance
+per own message of a run. A PRE-PREPARE passes when the number of its
+proposal header is its sequence. A vote passes when its digest is the
+`digest` of a `PREPREPARE_ACCEPT` of its view in the run, and fails
+otherwise when a frame of the message has the cause `broadcast`; a vote the
+run holds only as another re-send, or one of a dump without send causes, is
+undecided (`OBSERVER_SCOPE`), since it may have been signed in an earlier
+run. A vote whose view has no `PREPREPARE_ACCEPT` in the run (such as a view
+restored from the write-ahead log), or whose dump run has no event run, is
+undecided (`MISSING_DATA`).
 With the event stream of the same run, chapter A-10: WBFT-SEC-041 (a
 node that receives two valid signatures of one validator on different
 digests for one view reports it), the cross-check of the node's EVIDENCE
@@ -604,7 +616,7 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
--084 .. -086, -088; WBFT-TIMER-031), headers or node RPC
+-084, -086, -088; WBFT-TIMER-031), headers or node RPC
 (WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
