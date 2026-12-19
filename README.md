@@ -381,14 +381,14 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 39 of them have a checker in this version; the other 31
+pinned specification. 40 of them have a checker in this version; the other 30
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
 | Chapter | Implemented (decided from event streams) |
 |---|---|
 | A-05 | WBFT-SM-011, -012, -013 (relay after OK, no relay after ERR), -014 (self-delivery), -020 (disposition after `check_message`), -030 (round timer on entering a view), -039 (PRE-PREPARE acceptance order), -043 (Prepared on PREPARE quorum), -046 (decide on COMMIT quorum), -048 (exactly `Q` seals in each seal list of a decision), -049 (ROUND-CHANGE for round + 1 after a failed finalize), -050 (timer not stopped after the decision), -057 (F+1 rule), -077 (retry timeout), -089 (cause of an own ROUND-CHANGE) |
-| A-06 | WBFT-TIMER-002, -005, -006, -007 (round timeout per `config_at`), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
+| A-06 | WBFT-TIMER-002, -005, -006, -007 (round timeout per `config_at`), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -032 (one deferred PRE-PREPARE), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -406,6 +406,15 @@ must broadcast a ROUND-CHANGE for `(h, r + 1)`, where `(h, r)` is the view
 of the COMMIT, and must neither enter another view nor leave `Committed`.
 The wbft simulator never fails a finalize, so its streams do not exercise
 it.
+
+WBFT-TIMER-032 (arming a future-PRE-PREPARE timer cancels the previous one,
+whose PRE-PREPARE is then not re-processed from the timer) is decided for
+each future-timer arm while another future timer was armed when the step
+began. The cancellation is judged as for WBFT-TIMER-033: a `TIMER_CANCEL` of
+the previous timer in the step passes, and without one only a measured
+scheduler source can tell a missing cancellation from a queued expiry. A
+later expiry of the previous timer handled as live (`stale` false) fails
+unless its deadline had passed when the new timer was armed.
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -559,7 +568,7 @@ captures (WBFT-SM-003, -035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084 .. -088, -090; WBFT-TIMER-030, -031), headers or node RPC
 (WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
--082, -091), and WBFT-TIMER-001, -004, -008, -011, -032.
+-082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded
