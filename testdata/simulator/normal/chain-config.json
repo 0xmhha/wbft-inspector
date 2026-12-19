@@ -1,0 +1,13 @@
+{
+    "config": {
+        "anzeon": {
+            "wbft": {
+                "blockPeriodSeconds": 1,
+                "epochLength": 1099511627776,
+                "proposerPolicy": 0,
+                "requestTimeoutSeconds": 2
+            }
+        },
+        "chainId": 8282
+    }
+}

@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 46 of them have a checker in this version; the other 24
+pinned specification. 47 of them have a checker in this version; the other 23
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -453,6 +453,22 @@ of the record or the one the node entered last. One instance per node, run
 and sequence it sent in: it passes when the node's address is in the set and
 fails otherwise; a sequence whose epoch header the headers do not give is
 undecided (`MISSING_ANCESTOR`). Without headers it is `MISSING_DATA`.
+
+With the headers and the chain configuration, WBFT-SM-086 (a header whose
+seals an honest node's decision wrote has exactly `Q(V(h))` PREPARE and
+COMMIT sealers, each a validator that sent that vote for `(h, Round(h))`
+with digest `block_hash(h)`): one pair of instances per header variant, the
+header of each given block from 1 and each head a node announced
+(`NEW_HEAD`, its round and sealer lists). The count instance fails when a
+list does not have `quorum_size(|V(h)|)` sealers. The members instance
+fails when a sealer index is outside `V(h)`, passes when every sealer's vote
+is shown, and is otherwise undecided (`OBSERVER_SCOPE`; the aggregated seal
+is not verified). A vote is shown by a PREPARE or COMMIT frame of any dump
+signed by the sealer for the view with that digest, by a vote the node
+processed (`MSG_OUTCOME` check `PROCESS`, rows 17/18 and 20 to 22) in the
+engine run in which it decided that hash in that view, or by a valid extra
+seal for the view and hash (`EXTRA_SEAL` store or ignore). An unknown
+`V(h)` is `MISSING_ANCESTOR`.
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -631,8 +647,8 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
--084, -086, -088), headers or node RPC
-(WBFT-SM-026, -047, -067, -086), the `MAY`
+-084, -088), headers or node RPC
+(WBFT-SM-026, -047, -067), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
