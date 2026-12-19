@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 56 of them have a checker in this version; the other 14
+pinned specification. 57 of them have a checker in this version; the other 13
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -651,6 +651,23 @@ passes if an earlier check fails (with the headers, a sender other than the
 view's proposer; a proposal number other than the sequence) or the node
 recorded a rejection of the proposal (`--rejections`), and is undecided
 otherwise (`OBSERVER_SCOPE`, or `MISSING_DATA` without the proposer).
+WBFT-SM-037 (a processed PRE-PREPARE is rejected, without a state change,
+at the first failing check: the sender is not the proposer, the proposal's
+number is not the sequence, a round > 0 that `is_justified` rejects, the
+application's validation) is decided from the same frames for each received
+PRE-PREPARE the node processed (rows 13 to 15). The inspector computes the
+first three checks as for WBFT-SM-084 and WBFT-SM-062; the fourth it reads
+from the node's rejection records (`--rejections`, path `preprepare`), which
+wbft writes only for the application's verdict. When one of the three
+fails, an acceptance (row 15) or a deferral (row 14) fails, and so does a
+rejection with a rejection record of the proposal between the frame's
+receipt and the outcome; another rejection passes. When none fails, an
+acceptance or a deferral passes, and a rejection passes with a rejection
+record of the proposal in the run and is undecided (`OBSERVER_SCOPE`)
+without one. A check the inspector cannot compute leaves the message
+undecided. With the event stream of the run, a rejection of a directly
+received message whose step records a `STATE`, a `ROUND_ENTER`, a
+round-timer arm or a PREPARE the node sent fails.
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -763,7 +780,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -037, -040, -044, -054, -059, -064), the `MAY`
+captures (WBFT-SM-035, -040, -044, -054, -059, -064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
