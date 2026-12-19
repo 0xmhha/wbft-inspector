@@ -381,14 +381,14 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 37 of them have a checker in this version; the other 33
+pinned specification. 38 of them have a checker in this version; the other 32
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
 | Chapter | Implemented (decided from event streams) |
 |---|---|
 | A-05 | WBFT-SM-011, -012, -013 (relay after OK, no relay after ERR), -014 (self-delivery), -020 (disposition after `check_message`), -030 (round timer on entering a view), -039 (PRE-PREPARE acceptance order), -043 (Prepared on PREPARE quorum), -046 (decide on COMMIT quorum), -048 (exactly `Q` seals in each seal list of a decision), -050 (timer not stopped after the decision), -057 (F+1 rule), -077 (retry timeout), -089 (cause of an own ROUND-CHANGE) |
-| A-06 | WBFT-TIMER-002, -005, -006, -007 (round timeout per `config_at`), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1) |
+| A-06 | WBFT-TIMER-002, -005, -006, -007 (round timeout per `config_at`), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -422,6 +422,17 @@ wait passes within `--sched-ms` and one millisecond of the computed one
 (the node reads its clock during the step and truncates to milliseconds) and
 fails beyond `--margin-ms` past that. An entry whose head time no input
 gives, such as the first view above genesis, is undecided.
+
+WBFT-TIMER-043 (a proposer does not send the round-0 PRE-PREPARE of height
+`h` before its wall clock reaches `Time(h - 1) + BP(h)`) is decided for
+each own PRE-PREPARE broadcast in round 0, except one in a view the node
+entered by the late-timeout `CATCH_UP` branch. The record carries the time
+its step began and the node sends during the step: a send stamped at or
+after the due time passes, and one stamped more than `--sched-ms` and
+`--margin-ms` before it fails. An early send after the node requested a
+build without waiting for a round >= 1 of height `h - 1` in the same run is
+undecided (`OBSERVER_SCOPE`), since the reference may then propose the block
+that build made.
 
 From frame dumps (`check --frames`), chapter A-07: WBFT-NET-011 (only codes
 0x12..0x15 are sent), -013 (an oversized frame disconnects), -020 (codes
@@ -539,7 +550,7 @@ streams do not exercise it.
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-003, -035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084 .. -088, -090; WBFT-TIMER-030, -031), headers or node RPC
-(WBFT-SM-026, -047, -067, -086; WBFT-TIMER-043), the `MAY`
+(WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-SM-049, WBFT-TIMER-001, -004, -008, -011, -032.
 `wbft-inspector catalog list` prints the current state.
