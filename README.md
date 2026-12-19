@@ -381,7 +381,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 42 of them have a checker in this version; the other 28
+pinned specification. 43 of them have a checker in this version; the other 27
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -427,6 +427,16 @@ acceptance nor a relay of that PRE-PREPARE in its step; with the proposal's
 time from an accepted PRE-PREPARE of it, a deferral of a proposal that is
 not in the future fails, and the timer must last `Time * 10^9` minus the
 step's time, less up to the scheduling bound and the millisecond truncation.
+
+With the headers (`--rpc` or `--blocks`) and the chain configuration as
+well, WBFT-SM-003 (a node sends no consensus message of its own while it is
+not a validator): the validator set of sequence `h` is the one of the epoch
+header that governs `h`. The node's own messages are its `SEND` records of a
+consensus code with the cause `broadcast`, `retry` or `replay`, in the view
+of the record or the one the node entered last. One instance per node, run
+and sequence it sent in: it passes when the node's address is in the set and
+fails otherwise; a sequence whose epoch header the headers do not give is
+undecided (`MISSING_ANCESTOR`). Without headers it is `MISSING_DATA`.
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -585,7 +595,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-003, -035, -037, -040, -044, -053, -054, -059, -062, -064,
+captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084 .. -088; WBFT-TIMER-031), headers or node RPC
 (WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
