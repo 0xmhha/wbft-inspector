@@ -12,6 +12,7 @@ import (
 	"github.com/0xmhha/wbft-inspector/internal/spec/header"
 	"github.com/0xmhha/wbft-inspector/internal/spec/params"
 	"github.com/0xmhha/wbft-inspector/internal/spec/rlp"
+	"github.com/0xmhha/wbft-inspector/internal/spec/validators"
 )
 
 type Finding struct {
@@ -171,27 +172,15 @@ func (r *Range) Validators(n uint64, cfg *params.Config) ([]string, error) {
 	return x.Epoch.Addresses()
 }
 
-// Proposer is A-04's ordered rotation. It uses the epoch's order, without
-// sorting addresses or assuming a mismatching Coinbase is invalid.
+// Proposer is A-04's ordered rotation (validators.CalcProposer). It uses
+// the epoch's order, without sorting addresses or assuming a mismatching
+// Coinbase is invalid.
 func Proposer(addresses []string, last string, round, policy uint64) string {
-	if len(addresses) == 0 {
+	k := validators.CalcProposer(addresses, last, round, policy)
+	if k < 0 {
 		return ""
 	}
-	seed := round
-	if last != "0x"+strings.Repeat("0", 40) {
-		offset := uint64(0)
-		for i, a := range addresses {
-			if a == last {
-				offset = uint64(i)
-				break
-			}
-		}
-		seed += offset
-		if policy != 1 {
-			seed++
-		}
-	}
-	return addresses[seed%uint64(len(addresses))]
+	return addresses[k]
 }
 
 type Predicate struct {

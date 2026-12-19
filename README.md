@@ -196,8 +196,10 @@ breaks the protocol is restarted. The report lists every case under
 `vectors.cases` and one result per requirement ID the cases name.
 
 `adapters/self` is an adapter around the inspector's own model of the
-specification (`chain/config_at`, `timers/round_timeout`); CI runs it against
-the pinned vectors so that the model the timer checkers use is the model the
+specification (`chain/config_at`, `timers/round_timeout`,
+`validators/quorum`, `validators/proposer`, `state_machine/is_justified`,
+`encoding/hash_with_round`, `crypto/seal_data`); CI runs it against the
+pinned vectors so that the model the checkers use is the model the
 reference computes.
 
 ## catalog

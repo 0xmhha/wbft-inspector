@@ -163,32 +163,76 @@ func (h *Header) Extra() (*Extra, error) {
 func (h *Header) Coinbase() string   { return "0x" + hex.EncodeToString(h.fields[fCoinbase].Content) }
 func (h *Header) ParentHash() string { return "0x" + hex.EncodeToString(h.fields[0].Content) }
 
-// Hash implements A-03 ENC-082/084, including nil-structure normalization.
+// Seal types of A-01 [WBFT-TYPE-005].
+const (
+	PrepareSeal byte = 0x00
+	CommitSeal  byte = 0x01
+)
+
+// Hash implements A-03 ENC-082/084, including nil-structure normalization:
+// hash_with_round(header, 0) when Difficulty is 1 and the extra decodes,
+// keccak256(rlp(header)) otherwise.
 func (h *Header) Hash() string {
+	if d, err := h.fields[fDifficulty].Uint(); err == nil && d.Cmp(big.NewInt(1)) == 0 {
+		if f, ok := h.filtered(0); ok {
+			hash := keccak.Sum256(f)
+			return "0x" + hex.EncodeToString(hash[:])
+		}
+	}
 	fields := make([][]byte, len(h.fields))
 	for i, f := range h.fields {
 		fields[i] = f.Raw
 	}
-	d, err := h.fields[fDifficulty].Uint()
-	if err == nil && d.Cmp(big.NewInt(1)) == 0 {
-		if e, err := h.Extra(); err == nil {
-			x := make([][]byte, 10)
-			for i, f := range e.raw {
-				x[i] = f.Raw
-			}
-			x[5] = rlp.EncodeUint(0)
-			x[6] = rlp.EncodeList()
-			x[7] = rlp.EncodeList()
-			for _, i := range []int{3, 4, 9} {
-				if nilStruct(e.raw[i]) {
-					x[i] = rlp.EncodeList()
-				}
-			}
-			fields[fExtra] = rlp.EncodeBytes(rlp.EncodeList(x...))
-		}
-	}
 	hash := keccak.Sum256(rlp.EncodeList(fields...))
 	return "0x" + hex.EncodeToString(hash[:])
+}
+
+// HashWithRound is hash_with_round(header, round) of A-03 §6.2
+// (WBFT-ENC-081): keccak256 of the RLP of filtered_header(header, round),
+// and keccak256(0xc0) when the extra does not decode. It does not depend
+// on Difficulty.
+func (h *Header) HashWithRound(round uint32) [32]byte {
+	f, ok := h.filtered(round)
+	if !ok {
+		return keccak.Sum256(rlp.EncodeList())
+	}
+	return keccak.Sum256(f)
+}
+
+// SealData is seal_data(header, round, seal_type) of A-02 §6
+// (WBFT-CRYPTO-040): keccak256(hash_with_round(header, round) ‖ seal_type).
+func (h *Header) SealData(round uint32, sealType byte) [32]byte {
+	hr := h.HashWithRound(round)
+	return keccak.Sum256(append(hr[:], sealType))
+}
+
+// filtered returns the RLP of filtered_header(header, round) of A-03 §6.1
+// (WBFT-ENC-080): the extra re-encoded without the current seals and with
+// round, nil prev seals and epoch info as empty lists; false when the extra
+// does not decode.
+func (h *Header) filtered(round uint32) ([]byte, bool) {
+	e, err := h.Extra()
+	if err != nil {
+		return nil, false
+	}
+	x := make([][]byte, 10)
+	for i, f := range e.raw {
+		x[i] = f.Raw
+	}
+	x[5] = rlp.EncodeUint(uint64(round))
+	x[6] = rlp.EncodeList()
+	x[7] = rlp.EncodeList()
+	for _, i := range []int{3, 4, 9} {
+		if nilStruct(e.raw[i]) {
+			x[i] = rlp.EncodeList()
+		}
+	}
+	fields := make([][]byte, len(h.fields))
+	for i, f := range h.fields {
+		fields[i] = f.Raw
+	}
+	fields[fExtra] = rlp.EncodeBytes(rlp.EncodeList(x...))
+	return rlp.EncodeList(fields...), true
 }
 func (e *Epoch) Addresses() ([]string, error) {
 	if len(e.Keys) < len(e.Validators) {
