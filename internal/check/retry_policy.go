@@ -141,10 +141,9 @@ func (p *retryPolicyIndex) gate(i verdict.Instance) verdict.Instance {
 	return i
 }
 
-// Do not let this policy's node-wide union soften failures in another run.
-// Other optional declarations retain their existing handling.
-func retryOptionalNode(in *Inputs, i verdict.Instance) *events.NodeInfo {
-	node := in.Events.Nodes[i.Node]
+// Do not let this policy's declaration soften failures in another run or
+// input. The other declarations of node are kept.
+func retryOptionalNode(in *Inputs, i verdict.Instance, node *events.NodeInfo) *events.NodeInfo {
 	if node == nil || !slices.Contains(node.Behaviours, "round_change_retry") {
 		return node
 	}
