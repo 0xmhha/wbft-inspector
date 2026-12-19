@@ -487,8 +487,7 @@ func safeRun(ctx context.Context, c Checker, in *Inputs, e Emitter) (err error) 
 //     checks the assembled seals against the parent before returning the
 //     header. The header differs from the reference one only where that
 //     one fails verification at every node. They change only where the
-//     previous seals of a proposal come from, which no checker of this
-//     build decides.
+//     previous seals of a proposal come from (WBFT-SM-067).
 //   - require_initial_round_budget only refuses to start a node whose
 //     round-0 timeout does not exceed the block period; a node that starts
 //     behaves as the reference.
@@ -509,8 +508,8 @@ var PublicBehaviours = map[string][]string{
 	"integer_quorum":           {"WBFT-VAL-002", "WBFT-VAL-003"},
 	"checked_proposer_policy":  {"WBFT-PARAM-032", "WBFT-PARAM-034"},
 	"commit_watchdog":          {"WBFT-SM-050", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-017"},
-	"bind_prior_head":          nil,
-	"verify_merged_prev_seals": nil,
+	"bind_prior_head":          {"WBFT-SM-067"},
+	"verify_merged_prev_seals": {"WBFT-SM-067"},
 	// A failed import of the decided block starts round r+1 and sends its
 	// ROUND-CHANGE at once.
 	"advance_on_commit_failure": {"WBFT-SM-050", "WBFT-SM-051", "WBFT-SM-089", "WBFT-APP-100"},
@@ -538,7 +537,7 @@ var PublicBehaviours = map[string][]string{
 	// sender replaces its ROUND-CHANGE.
 	"refresh_round_certificates": {"WBFT-SM-055", "WBFT-SM-058", "WBFT-SM-059"},
 	// The bad-block rule clears only the current height's extra seals.
-	"clear_current_extra_seals": {"WBFT-SM-024", "WBFT-SM-068"},
+	"clear_current_extra_seals": {"WBFT-SM-024", "WBFT-SM-067", "WBFT-SM-068"},
 	// A prepared block is validated before it is proposed again, and a
 	// future one waits on its own timer.
 	"validate_round_proposals": {"WBFT-SM-018", "WBFT-SM-059"},
@@ -572,7 +571,7 @@ var PublicBehaviours = map[string][]string{
 	"drop_legacy_inbound": {"WBFT-NET-012", "WBFT-NET-020", "WBFT-NET-023", "WBFT-NET-024", "WBFT-NET-027",
 		"WBFT-MSG-050", "WBFT-PARAM-002"},
 	// A proposal takes its previous seals from the parent found by hash.
-	"prev_seal_by_parent_hash": {"WBFT-HDR-030", "WBFT-APP-003"},
+	"prev_seal_by_parent_hash": {"WBFT-HDR-030", "WBFT-APP-003", "WBFT-SM-067"},
 	// An undecodable 32-byte builder extra becomes the vanity of a proposal.
 	"allow_32_byte_vanity": {"WBFT-HDR-018"},
 	// A decided header that cannot be assembled moves the node to round r+1
