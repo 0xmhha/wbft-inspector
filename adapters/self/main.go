@@ -5,22 +5,32 @@
 //	wbft-inspector vectors --impl ./bin/self-adapter --vectors <wbft-spec>/spec/vectors --runner timers --handler round_timeout
 //	wbft-inspector vectors --impl ./bin/self-adapter --vectors <wbft-spec>/spec/vectors --runner chain --handler config_at
 //
-// It supports timers/round_timeout (A-06 §4.1) and chain/config_at (A-01
-// §6.5) and answers "unsupported" for every other handler.
+// It supports timers/round_timeout (A-06 §4.1), chain/config_at (A-01
+// §6.5), validators/quorum (A-04 §2), validators/proposer (A-04 §5),
+// state_machine/is_justified (A-05 §11.6), encoding/hash_with_round (A-03
+// §6.2) and crypto/seal_data (A-02 §6), and answers "unsupported" for every
+// other handler.
 package main
 
 import (
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/0xmhha/wbft-inspector/internal/buildinfo"
+	"github.com/0xmhha/wbft-inspector/internal/spec/header"
+	"github.com/0xmhha/wbft-inspector/internal/spec/justify"
 	"github.com/0xmhha/wbft-inspector/internal/spec/params"
 	"github.com/0xmhha/wbft-inspector/internal/spec/timers"
+	"github.com/0xmhha/wbft-inspector/internal/spec/validators"
 )
 
 func main() {
@@ -31,8 +41,13 @@ func main() {
 }
 
 var handlers = map[string]func(map[string]any) (map[string]any, error){
-	"timers/round_timeout": roundTimeout,
-	"chain/config_at":      configAt,
+	"timers/round_timeout":       roundTimeout,
+	"chain/config_at":            configAt,
+	"validators/quorum":          quorum,
+	"validators/proposer":        proposer,
+	"state_machine/is_justified": isJustified,
+	"encoding/hash_with_round":   hashWithRound,
+	"crypto/seal_data":           sealData,
 }
 
 func serve(r io.Reader, w io.Writer) error {
@@ -68,7 +83,11 @@ func serve(r io.Reader, w io.Writer) error {
 		}
 		switch msg.Type {
 		case "hello":
-			names := []string{"chain/config_at", "timers/round_timeout"}
+			names := make([]string, 0, len(handlers))
+			for n := range handlers {
+				names = append(names, n)
+			}
+			sort.Strings(names)
 			if err := send(map[string]any{"type": "hello", "protocol": "wbft-vector/1",
 				"impl":     map[string]string{"name": "wbft-inspector-self", "version": buildinfo.Version, "commit": buildinfo.Commit(), "lang": "go", "build": "nocgo"},
 				"handlers": names, "improvements": []string{}}); err != nil {
@@ -231,4 +250,210 @@ func wbftOf(m map[string]any) (params.WBFT, error) {
 		return w, err
 	}
 	return w, nil
+}
+
+func quorum(in map[string]any) (map[string]any, error) {
+	n, err := u64(in, "n")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"f_float64_bits": fmt.Sprintf("0x%016x", math.Float64bits(validators.FValue(n))),
+		"quorum":         fmt.Sprint(validators.QuorumSize(n)),
+		"f_plus_one":     fmt.Sprint(validators.FPlusOneThreshold(n)),
+	}, nil
+}
+
+func proposer(in map[string]any) (map[string]any, error) {
+	list, ok := in["validators"].([]any)
+	if !ok {
+		return nil, fmt.Errorf("validators: not a list")
+	}
+	var vs []string
+	for i, v := range list {
+		a, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("validators[%d]: not a string", i)
+		}
+		vs = append(vs, strings.ToLower(a))
+	}
+	last, err := str(in, "last_proposer")
+	if err != nil {
+		return nil, err
+	}
+	policy, err := u64(in, "policy")
+	if err != nil {
+		return nil, err
+	}
+	round, err := u64(in, "round")
+	if err != nil {
+		return nil, err
+	}
+	k := validators.CalcProposer(vs, strings.ToLower(last), round, policy)
+	if k < 0 {
+		return map[string]any{"index": nil, "address": nil}, nil
+	}
+	return map[string]any{"index": fmt.Sprint(k), "address": list[k]}, nil
+}
+
+func isJustified(in map[string]any) (map[string]any, error) {
+	proposal, err := hash32(in, "proposal")
+	if err != nil {
+		return nil, err
+	}
+	tv, ok := in["target_view"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("target_view: not an object")
+	}
+	target, err := view(tv)
+	if err != nil {
+		return nil, fmt.Errorf("target_view: %w", err)
+	}
+	q, err := u64(in, "quorum")
+	if err != nil {
+		return nil, err
+	}
+	rcList, _ := in["round_changes"].([]any)
+	var rcs []justify.RoundChange
+	for i, x := range rcList {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("round_changes[%d]: not an object", i)
+		}
+		rc := justify.RoundChange{}
+		if rc.Source, err = address(m, "source"); err == nil {
+			if rc.View, err = view(m); err == nil {
+				if rc.PreparedRound, err = optBig(m, "prepared_round"); err == nil {
+					rc.PreparedDigest, err = hash32(m, "prepared_digest")
+				}
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("round_changes[%d]: %w", i, err)
+		}
+		rcs = append(rcs, rc)
+	}
+	pList, _ := in["prepares"].([]any)
+	var ps []justify.Prepare
+	for i, x := range pList {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("prepares[%d]: not an object", i)
+		}
+		p := justify.Prepare{}
+		if p.Source, err = address(m, "source"); err == nil {
+			if p.View, err = view(m); err == nil {
+				p.Digest, err = hash32(m, "digest")
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("prepares[%d]: %w", i, err)
+		}
+		ps = append(ps, p)
+	}
+	return map[string]any{"justified": justify.IsJustified(proposal, target, rcs, ps, q)}, nil
+}
+
+func hashWithRound(in map[string]any) (map[string]any, error) {
+	h, round, err := headerRound(in)
+	if err != nil {
+		return nil, err
+	}
+	hr := h.HashWithRound(round)
+	return map[string]any{"hash": "0x" + hex.EncodeToString(hr[:])}, nil
+}
+
+func sealData(in map[string]any) (map[string]any, error) {
+	h, round, err := headerRound(in)
+	if err != nil {
+		return nil, err
+	}
+	t, err := u64(in, "seal_type")
+	if err != nil {
+		return nil, err
+	}
+	if t > math.MaxUint8 {
+		return nil, fmt.Errorf("seal_type: not one byte: %d", t)
+	}
+	sd := h.SealData(round, byte(t))
+	return map[string]any{"seal_data": "0x" + hex.EncodeToString(sd[:])}, nil
+}
+
+func headerRound(in map[string]any) (*header.Header, uint32, error) {
+	raw, err := hexBytes(in, "header")
+	if err != nil {
+		return nil, 0, err
+	}
+	h, err := header.Decode(raw)
+	if err != nil {
+		return nil, 0, err
+	}
+	r, err := u64(in, "round")
+	if err != nil {
+		return nil, 0, err
+	}
+	if r > math.MaxUint32 {
+		return nil, 0, fmt.Errorf("round: not a uint32: %d", r)
+	}
+	return h, uint32(r), nil
+}
+
+func hexBytes(m map[string]any, k string) ([]byte, error) {
+	s, err := str(m, k)
+	if err != nil {
+		return nil, err
+	}
+	b, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", k, err)
+	}
+	return b, nil
+}
+
+func hash32(m map[string]any, k string) ([32]byte, error) {
+	var h [32]byte
+	b, err := hexBytes(m, k)
+	if err == nil && len(b) != len(h) {
+		err = fmt.Errorf("%s: %d bytes, want 32", k, len(b))
+	}
+	copy(h[:], b)
+	return h, err
+}
+
+func address(m map[string]any, k string) ([20]byte, error) {
+	var a [20]byte
+	b, err := hexBytes(m, k)
+	if err == nil && len(b) != len(a) {
+		err = fmt.Errorf("%s: %d bytes, want 20", k, len(b))
+	}
+	copy(a[:], b)
+	return a, err
+}
+
+func bigOf(m map[string]any, k string) (*big.Int, error) {
+	s, err := str(m, k)
+	if err != nil {
+		return nil, err
+	}
+	b, ok := new(big.Int).SetString(s, 10)
+	if !ok || b.Sign() < 0 {
+		return nil, fmt.Errorf("%s: not a non-negative integer: %s", k, s)
+	}
+	return b, nil
+}
+
+func optBig(m map[string]any, k string) (*big.Int, error) {
+	if v, ok := m[k]; !ok || v == nil {
+		return nil, nil
+	}
+	return bigOf(m, k)
+}
+
+func view(m map[string]any) (justify.View, error) {
+	seq, err := bigOf(m, "sequence")
+	if err != nil {
+		return justify.View{}, err
+	}
+	round, err := bigOf(m, "round")
+	return justify.View{Sequence: seq, Round: round}, err
 }
