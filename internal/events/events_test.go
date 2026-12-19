@@ -3,6 +3,7 @@ package events
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -132,6 +133,59 @@ func TestBehaviours(t *testing.T) {
 	}
 	if n := load(start("r1", `[]`)); n.Optional || n.Unnamed || len(n.Behaviours) != 0 {
 		t.Errorf("empty list: %+v", n)
+	}
+}
+
+// TestChainRules reads the chain rules of NODE_START: every rule of
+// "rule_activations" with its activation, and an "improvements" entry of
+// source chain, which is not a behaviour and counts from height 0 when the
+// record gives no activation. Across runs the lowest activation is kept;
+// a run keeps its own.
+func TestChainRules(t *testing.T) {
+	dir := t.TempDir()
+	start := func(run, fields string) string {
+		return `{"v":1,"node":"0xaa","run":"` + run + `","seq":0,"t_wall":"2023-01-01T00:00:00Z","t_mono_ns":0,"kind":"NODE_START","impl":"wbft",` + fields + "}\n"
+	}
+	load := func(lines string) *Set {
+		t.Helper()
+		p := filepath.Join(dir, "e.jsonl")
+		if err := os.WriteFile(p, []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load([]string{p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	rules := func(n *NodeInfo) string {
+		var out []string
+		for name, at := range n.Rules {
+			out = append(out, name+"="+at)
+		}
+		sort.Strings(out)
+		return strings.Join(out, ",")
+	}
+	n := load(start("r1", `"improvements":[{"name":"one_round0_proposal","source":"profile"},{"name":"rejectNumberJump","source":"chain"}],`+
+		`"rule_activations":{"rejectNumberJump":"0","blsRandao":"30"}`)).Nodes["0xaa"]
+	if !n.Optional || strings.Join(n.Behaviours, ",") != "one_round0_proposal" || rules(n) != "blsRandao=30,rejectNumberJump=0" {
+		t.Errorf("one record: behaviours %v, rules %s", n.Behaviours, rules(n))
+	}
+	n = load(start("r1", `"improvements":[],"rule_activations":{"blsRandao":12,"rejectNumberJump":"x"}`)).Nodes["0xaa"]
+	if rules(n) != "blsRandao=0,rejectNumberJump=0" {
+		t.Errorf("activations that are not decimal strings: rules %s", rules(n))
+	}
+	n = load(start("r1", `"improvements":[{"name":"minimalSealerBitmap","source":"chain"}]`)).Nodes["0xaa"]
+	if !n.Optional || len(n.Behaviours) != 0 || rules(n) != "minimalSealerBitmap=0" {
+		t.Errorf("chain improvement without activations: behaviours %v, rules %s", n.Behaviours, rules(n))
+	}
+	s := load(start("r1", `"improvements":[],"rule_activations":{"roundChangeDomain":"12"}`) +
+		start("r2", `"improvements":[],"rule_activations":{"roundChangeDomain":"7"}`))
+	if n := s.Nodes["0xaa"]; !n.Optional || len(n.Behaviours) != 0 || rules(n) != "roundChangeDomain=7" {
+		t.Errorf("two runs: optional %v, rules %s", n.Optional, rules(n))
+	}
+	if n, ok := s.RunNode("0xaa", "r1"); !ok || !n.Optional || rules(n) != "roundChangeDomain=12" {
+		t.Errorf("run r1: %v optional %v, rules %s", ok, n.Optional, rules(n))
 	}
 }
 

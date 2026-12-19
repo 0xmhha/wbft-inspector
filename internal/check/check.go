@@ -613,9 +613,13 @@ func unknownBehaviours(node *events.NodeInfo) (names []string, unnamed bool) {
 	return names, node.Unnamed
 }
 
-// describeUnknown names the unknown behaviours of a node for a message.
-func describeUnknown(names []string, unnamed bool) string {
+// describeUnknown names the unknown behaviours and chain rules of a node
+// for a message.
+func describeUnknown(names, rules []string, unnamed bool) string {
 	parts := append([]string(nil), names...)
+	for _, r := range rules {
+		parts = append(parts, "chain rule "+r)
+	}
 	if unnamed {
 		parts = append(parts, "a declaration without a name")
 	}
@@ -623,7 +627,8 @@ func describeUnknown(names []string, unnamed bool) string {
 }
 
 // publicOnly reports whether the node declares only behaviours of
-// PublicBehaviours, and whether one of them changes requirement req.
+// PublicBehaviours, and whether one of them changes requirement req. Its
+// chain rules are not behaviours (see ChainRules).
 func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 	if node.Unnamed {
 		return false, false
@@ -649,6 +654,14 @@ func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 // behaviour of one run does not hide the failures of another; any other
 // failure, and one of a run whose NODE_START the input does not hold, by
 // what the node declared in all runs.
+//
+// A node's chain rules (events.NodeInfo.Rules) change only the
+// requirements ChainRules lists, and those only at and above the rule's
+// activation height: a failure of such a requirement there is undecided
+// (NOT_IN_BUILD, or INCONSISTENT_INPUT for a BLS reveal activation the
+// chain configuration given contradicts), and MISSING_DATA when the
+// instance has no height. A chain rule this build does not know leaves
+// every failure of the node undecided, as an unknown behaviour does.
 func applyOptional(in *Inputs, out *Outcome) {
 	if in.Events == nil {
 		return
@@ -671,6 +684,7 @@ func applyOptional(in *Inputs, out *Outcome) {
 		return node
 	}
 	ex := currentExplainer()
+	h := &heights{in: in}
 	reqs := make([]string, 0, len(out.Instances))
 	for req := range out.Instances {
 		reqs = append(reqs, req)
@@ -698,19 +712,29 @@ func applyOptional(in *Inputs, out *Outcome) {
 				}
 			}
 			only, changes := publicOnly(node, req)
+			rules := unknownRules(node)
+			only = only && len(rules) == 0
+			var reason verdict.Reason
+			var note string
 			if only && !changes {
-				kept = append(kept, x)
-				continue
+				if reason, note = chainRuleReason(in, h, node, x); reason == "" {
+					kept = append(kept, x)
+					continue
+				}
 			}
 			failed := x
 			x.Verdict, x.Reason = verdict.CannotDecide, verdict.NotInBuild
 			if only {
 				x.Message = "the node declares optional behaviours; this build cannot tell whether they explain the difference: " + x.Message
+				if !changes {
+					x.Reason, x.Message = reason, note+": "+failed.Message
+				}
 				kept = append(kept, x)
 				continue
 			}
-			names, unnamed := unknownBehaviours(node)
-			unknown := describeUnknown(names, unnamed)
+			behaviours, unnamed := unknownBehaviours(node)
+			unknown := describeUnknown(behaviours, rules, unnamed)
+			names := append(behaviours, rules...)
 			x.Message = "the node declares behaviours this build does not know (" + unknown + "); this build cannot tell whether they explain the difference: " + x.Message
 			kept = append(kept, x)
 			o := undecided[x.Node]

@@ -186,15 +186,42 @@ type NodeInfo struct {
 	Address string
 	Impl    string
 	// Optional reports that the node declared optional behaviours: a
-	// non-empty NODE_START "improvements" list or an "imp" field on any
-	// record.
+	// non-empty NODE_START "improvements" list, chain rules (Rules) or an
+	// "imp" field on any record.
 	Optional bool
 	// Behaviours are the names in the NODE_START "improvements" lists, in
-	// the order first seen.
+	// the order first seen, less the chain rules (source chain).
 	Behaviours []string
 	// Unnamed reports a declaration without a name: an "imp" field on a
 	// record or an "improvements" entry without a "name".
 	Unnamed bool
+	// Rules are the chain-level consensus rules of the node's chain
+	// configuration with their activation heights (decimal): every rule of
+	// a NODE_START "rule_activations" object, and an "improvements" entry
+	// of source chain, which a node lists when the rule is active at its
+	// head + 1 and which counts from height 0 when no record gives its
+	// activation. When the records give several activations of a rule, the
+	// lowest is kept.
+	Rules map[string]string
+}
+
+// addRule records chain rule name with activation at, keeping the lowest
+// activation; an activation that is not a decimal counts as 0.
+func (n *NodeInfo) addRule(name, at string) {
+	v, ok := new(big.Int).SetString(at, 10)
+	if !ok || v.Sign() < 0 {
+		v = new(big.Int)
+	}
+	if n.Rules == nil {
+		n.Rules = map[string]string{}
+	}
+	if cur, seen := n.Rules[name]; seen {
+		if c, _ := new(big.Int).SetString(cur, 10); c != nil && c.Cmp(v) <= 0 {
+			return
+		}
+	}
+	n.Rules[name] = v.String()
+	n.Optional = true
 }
 
 // addBehaviour adds name to the node's behaviours once.
@@ -517,16 +544,32 @@ func (n *NodeInfo) declare(e *Event) {
 		if impl := e.Str("impl"); impl != "" {
 			n.Impl = impl
 		}
+		// An activation that is not a decimal string counts as 0.
+		var activations map[string]json.RawMessage
+		if raw, ok := e.F["rule_activations"]; ok && json.Unmarshal(raw, &activations) == nil {
+			for name, raw := range activations {
+				var at string
+				_ = json.Unmarshal(raw, &at)
+				n.addRule(name, at)
+			}
+		}
 		if raw, ok := e.F["improvements"]; ok {
 			var list []json.RawMessage
 			if json.Unmarshal(raw, &list) == nil && len(list) > 0 {
 				n.Optional = true
 				for _, it := range list {
 					var b struct {
-						Name string `json:"name"`
+						Name   string `json:"name"`
+						Source string `json:"source"`
 					}
 					if json.Unmarshal(it, &b) != nil || b.Name == "" {
 						n.Unnamed = true
+						continue
+					}
+					if b.Source == "chain" {
+						if _, given := activations[b.Name]; !given {
+							n.addRule(b.Name, "0")
+						}
 						continue
 					}
 					n.addBehaviour(b.Name)
@@ -561,6 +604,9 @@ func (s *Set) Merge(o *Set) {
 			cur.Unnamed = cur.Unnamed || n.Unnamed
 			for _, b := range n.Behaviours {
 				cur.addBehaviour(b)
+			}
+			for name, at := range n.Rules {
+				cur.addRule(name, at)
 			}
 			if cur.Impl == "" {
 				cur.Impl = n.Impl

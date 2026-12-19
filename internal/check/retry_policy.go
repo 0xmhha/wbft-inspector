@@ -177,6 +177,6 @@ func retryOptionalNode(in *Inputs, i verdict.Instance, node *events.NodeInfo) *e
 			copy.Behaviours = append(copy.Behaviours, b)
 		}
 	}
-	copy.Optional = copy.Unnamed || len(copy.Behaviours) > 0
+	copy.Optional = copy.Unnamed || len(copy.Behaviours) > 0 || len(copy.Rules) > 0
 	return &copy
 }
