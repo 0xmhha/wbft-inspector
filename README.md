@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 61 of them have a checker in this version; the other 9
+pinned specification. 62 of them have a checker in this version; the other 8
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -717,6 +717,12 @@ runs. A message the run holds only as another re-send is undecided
 stays outside the inspector), so this instance is always `OBSERVER_SCOPE`,
 and the requirement is at best partly decided, as WBFT-HDR-014 is; do not
 list it in `--require-decided`.
+WBFT-SM-044 (the COMMIT `broadcast_commit` sends: the same fields with
+`commit_seal` over `COMMIT_SEAL`) is decided in the same way, except that the
+COMMIT's `SEND` must be in a step with the node's `STATE` to `Prepared`, and
+carry that view and the digest of the view's last `PREPREPARE_ACCEPT` in the
+engine run (without one, a view resumed from the write-ahead log, it is
+undecided, `MISSING_DATA`). It is at best partly decided too.
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -829,7 +835,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-044, -064), the `MAY`
+captures (WBFT-SM-064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
