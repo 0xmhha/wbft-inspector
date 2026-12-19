@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 51 of them have a checker in this version; the other 19
+pinned specification. 52 of them have a checker in this version; the other 18
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -609,6 +609,19 @@ A broken condition fails, including a block or a justification PREPARE that
 does not decode. `Q` is `quorum_size(|V(h)|)` with the headers and the chain
 configuration, else the quorum of the node's `QUORUM` records of the
 sequence; without either the count is undecided (`MISSING_DATA`).
+With the event stream of the same run, WBFT-SM-053 (the fields of the
+ROUND-CHANGE `broadcast_round_change` sends): one instance per own
+ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
+frame of its `payload_sha256`. The sequence must be that of the node's view;
+the round the one the step's cause sets (as for WBFT-SM-089: the round
+entered by the F+1 rule, `r + 1` after a failed finalize or a round-timer
+expiry of round `r`, the target round of an expired retry timer; another
+step is undecided); the pair that of the node's last transition to Prepared
+in the sequence and engine run, with the digest it accepted; and, with a
+pair, the justification PREPAREs of that pair from exactly the sources whose
+PREPAREs it stored up to Prepared. A pair the node had but the message lacks
+is undecided (`OBSERVER_SCOPE`; the bad-block rule may remove it), and so is
+the pair of a view resumed from the write-ahead log (`MISSING_DATA`).
 With the event stream of the same run, WBFT-SM-085 (a PRE-PREPARE a node
 sends has `proposal.number == sequence`, and its PREPAREs and COMMITs for a
 view carry the hash of the proposal it accepted for that view): one instance
@@ -698,7 +711,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
+captures (WBFT-SM-035, -037, -040, -044, -054, -059, -062, -064,
 -084), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
