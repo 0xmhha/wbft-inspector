@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 52 of them have a checker in this version; the other 18
+pinned specification. 53 of them have a checker in this version; the other 17
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -622,6 +622,16 @@ pair, the justification PREPAREs of that pair from exactly the sources whose
 PREPAREs it stored up to Prepared. A pair the node had but the message lacks
 is undecided (`OBSERVER_SCOPE`; the bad-block rule may remove it), and so is
 the pair of a view resumed from the write-ahead log (`MISSING_DATA`).
+With the event stream of the same run, WBFT-TIMER-011 (a `start_new_round`
+that does not change the view touches no timer) is decided from the dump's
+scheduler trace: one instance per `scheduler_step` with `input_kind`
+`new_head` whose step has no `ROUND_ENTER` (the core writes no record for a
+NewHead it ignores). It fails when the step has a timer operation of the
+core (`timer_operation` with source `core`, action `arm`, `replace` or
+`cancel`, output > 0) or a `TIMER_ARM` or `TIMER_CANCEL` record, and passes
+otherwise; a damaged or incomplete trace, a run without its event stream and
+an event run that lost records are undecided (`MISSING_DATA`). The
+simulator's NewHead steps all enter a view, so its runs do not exercise it.
 With the event stream of the same run, WBFT-SM-085 (a PRE-PREPARE a node
 sends has `proposal.number == sequence`, and its PREPAREs and COMMITs for a
 view carry the hash of the proposal it accepted for that view): one instance
@@ -714,7 +724,7 @@ Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -054, -059, -062, -064,
 -084), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
--082, -091), and WBFT-TIMER-001, -004, -008, -011.
+-082, -091), and WBFT-TIMER-001, -004, -008.
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded
