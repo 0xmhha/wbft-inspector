@@ -1,0 +1,144 @@
+package sec
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/0xmhha/wbft-inspector/internal/check"
+	"github.com/0xmhha/wbft-inspector/internal/frames"
+	"github.com/0xmhha/wbft-inspector/internal/spec/message"
+)
+
+func runVoteFields(t *testing.T, c voteFields, in *check.Inputs) []string {
+	t.Helper()
+	var got sink
+	if err := c.Run(context.Background(), in, &got); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, i := range got {
+		out = append(out, i.Key+" "+string(i.Verdict)+" "+string(i.Reason)+" "+i.Message)
+	}
+	return out
+}
+
+// signedVotes builds a dump of node 0x19e7… (the test key 0x11..11) with
+// one frame per vote of testdata/vote-seals.txt given (name and cause, in
+// run r1 or r2), and an event stream in which step 1 of run r1 accepts
+// the PRE-PREPARE of block 5 for (5, 1) and broadcasts the votes of r1.
+func signedVotes(t *testing.T, code uint64, votes ...[3]string) *check.Inputs {
+	t.Helper()
+	pl := testPayloads(t, "vote-seals.txt")
+	node := "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+	dir := t.TempDir()
+	var frs []*frames.Record
+	ev := map[string][]map[string]any{}
+	at := func(run, kind string, more map[string]any) map[string]any {
+		r := map[string]any{"v": 1, "node": node, "run": run, "t_wall": "2023-11-14T22:13:25Z", "t_mono_ns": 0, "kind": kind,
+			"step": 1, "engine_run": 1, "view": map[string]any{"seq": "5", "round": "1"}}
+		for k, v := range more {
+			r[k] = v
+		}
+		return r
+	}
+	for _, run := range []string{"r1", "r2"} {
+		ev[run] = []map[string]any{{"v": 1, "node": node, "run": run, "t_wall": "2023-11-14T22:13:20Z", "t_mono_ns": 0, "kind": "NODE_START", "impl": "wbft"}}
+	}
+	ev["r1"] = append(ev["r1"], at("r1", "PREPREPARE_ACCEPT", map[string]any{"digest": "0x68c1d7418d08a9bf2f4eabfcc6ab9ac5e793193a00a64431a3cc5ea037b8dfaa",
+		"block_time": 1700000005, "proposer": "0x6ec929eceadbb91ee11394270ea90d60d11c70fe"}))
+	for _, v := range votes {
+		b, err := hex.DecodeString(pl[v[0]])
+		if err != nil || len(b) == 0 {
+			t.Fatal(v[0], err)
+		}
+		s := sha256.Sum256(b)
+		sum := hex.EncodeToString(s[:])
+		if err := os.MkdirAll(filepath.Join(dir, "payloads", sum[:2]), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "payloads", sum[:2], sum), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		frs = append(frs, &frames.Record{Type: "frame", Node: node, Run: v[2], File: "frames-" + v[2] + ".jsonl", Dir: "out", Code: "0x" + hex.EncodeToString([]byte{byte(code)}),
+			Cause: v[1], Payload: sum, Seq: uint64(len(frs) + 1)})
+		if v[1] == "broadcast" {
+			ev[v[2]] = append(ev[v[2]], at(v[2], "SEND", map[string]any{"code": code, "cause": "broadcast", "payload_sha256": "0x" + sum, "dedup_key": "0x" + sum}))
+		}
+	}
+	return &check.Inputs{Frames: []*frames.Dump{{Input: "in-1", Dir: dir, Records: frs}}, Events: loadEvents(t, append(ev["r1"], ev["r2"]...))}
+}
+
+// TestPrepareFields decides WBFT-SM-040.
+//
+// The honest run of testdata/simulator/proposer_stop: node 0x6ec929ec's
+// PREPARE for (5, 1), broadcast in the step that accepted its PRE-PREPARE
+// (event seq 258), passes its fields; its seal instance is OBSERVER_SCOPE.
+// Copies of the stream: without the acceptance, or with another digest
+// accepted, the fields fail.
+//
+// PREPAREs for (5, 1) signed with wbft by the test key 0x11..11
+// (testdata/vote-seals.txt): its own seal passes; the seal of 0x22..22
+// after it fails (a second seal for one seal_data), and so do the point at
+// infinity and a seal of 48 bytes; the first one re-sent alone in a later
+// run (replay) is OBSERVER_SCOPE.
+func TestPrepareFields(t *testing.T) {
+	c := voteFields{check.Base{ID: "msg.prepare_fields", Reqs: []string{reqPrepareFields}}, message.CodePrepare, "PREPARE"}
+	dump, err := frames.Load(filepath.Join(proposerStop, "frames"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dump.SetInput("in-1")
+	stream := eventLines(t, filepath.Join(proposerStop, "events-sim-1-6ec929ec-1.jsonl"))
+	own := func(t *testing.T, recs []map[string]any) []string {
+		var out []string
+		for _, g := range runVoteFields(t, c, &check.Inputs{Frames: []*frames.Dump{dump}, Events: loadEvents(t, recs)}) {
+			if strings.Contains(g, "PREPARE for (5, 1)") {
+				out = append(out, g)
+			}
+		}
+		return out
+	}
+	t.Run("the honest run", func(t *testing.T) {
+		got := own(t, without(stream))
+		if len(got) != 2 || !strings.Contains(got[0], " PASS ") || !strings.Contains(got[0], "the view and digest of the PRE-PREPARE accepted in the step") ||
+			!strings.Contains(got[1], ":seal CANNOT_DECIDE OBSERVER_SCOPE ") {
+			t.Errorf("%s", strings.Join(got, "\n"))
+		}
+	})
+	t.Run("copies", func(t *testing.T) {
+		if got := own(t, without(stream, "258")); len(got) != 2 || !strings.Contains(got[0], " FAIL ") || !strings.Contains(got[0], "which accepted no PRE-PREPARE") {
+			t.Errorf("without the acceptance:\n%s", strings.Join(got, "\n"))
+		}
+		recs := without(stream)
+		for _, r := range recs {
+			if string(r["seq"].(json.Number)) == "258" {
+				r["digest"] = "0x" + strings.Repeat("ab", 32)
+			}
+		}
+		if got := own(t, recs); len(got) != 2 || !strings.Contains(got[0], " FAIL ") || !strings.Contains(got[0], "the accepted PRE-PREPARE has digest 0xabab") {
+			t.Errorf("another digest:\n%s", strings.Join(got, "\n"))
+		}
+	})
+	t.Run("signed votes", func(t *testing.T) {
+		in := signedVotes(t, message.CodePrepare, [3]string{"pGood", "broadcast", "r1"}, [3]string{"pOtherSeal", "broadcast", "r1"},
+			[3]string{"pInfinity", "broadcast", "r1"}, [3]string{"pShort", "broadcast", "r1"}, [3]string{"pGood", "replay", "r2"})
+		wantInstances(t, runVoteFields(t, c, in), []string{
+			"frame:r1:1 PASS  PREPARE for (5, 1) with digest 0x68c1d741",
+			"frame:r1:1:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
+			"frame:r1:2 FAIL  another seal than an earlier vote of the node with the same digest and round",
+			"frame:r1:2:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
+			"frame:r1:3 FAIL  the seal is the point at infinity",
+			"frame:r1:3:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
+			"frame:r1:4 FAIL  the seal has 48 bytes, not 96",
+			"frame:r1:4:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
+			"frame:r2:5 CANNOT_DECIDE OBSERVER_SCOPE  the run holds it only as a re-send (replay)",
+			"frame:r2:5:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
+		})
+	})
+}
