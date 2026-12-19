@@ -381,7 +381,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 43 of them have a checker in this version; the other 27
+pinned specification. 44 of them have a checker in this version; the other 26
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -518,6 +518,13 @@ the cause `broadcast`, passes when its frames have the cause `retry`, and is
 undecided when the run holds it only as another re-send (such as `replay`).
 A ROUND-CHANGE signed in a chain-bound signing domain is left out, since
 this build does not recover its signer.
+WBFT-SM-087 (the ROUND-CHANGEs a node sends for one view carry one prepared
+pair, with the exceptions of the requirement) is decided from the same
+frames, one instance per run and view: a message without a pair before any
+pair, and a pair with `prepared_round == round` whose frames have the cause
+`retry`, are the exceptions; two other different pairs fail; a pair
+followed by a message without one is undecided (`OBSERVER_SCOPE`), since
+the bad-block rule may have removed it.
 With the event stream of the same run, chapter A-10: WBFT-SEC-041 (a
 node that receives two valid signatures of one validator on different
 digests for one view reports it), the cross-check of the node's EVIDENCE
@@ -596,7 +603,7 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
--084 .. -088; WBFT-TIMER-031), headers or node RPC
+-084 .. -086, -088; WBFT-TIMER-031), headers or node RPC
 (WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
