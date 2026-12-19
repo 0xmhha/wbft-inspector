@@ -198,8 +198,11 @@ func (out *Outcome) restart(s *slot, runner map[string]string, specCommit string
 	return nil
 }
 
-// decide applies WBFT-VEC-047 and WBFT-VEC-048 to an answer.
+// decide applies WBFT-VEC-047 and WBFT-VEC-048 to an answer. The detail
+// set before an adapter answered (no adapter, or an earlier one answered
+// unsupported) does not describe the answer and is cleared.
 func decide(c *Case, ans answer, res *CaseResult) {
+	res.Detail = ""
 	if !c.HasExpected() {
 		if ans.Status == "error" {
 			res.Result, res.Passed, res.Detail = ResultPass, true, "failed as expected"

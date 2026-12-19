@@ -189,6 +189,33 @@ func TestUnsupportedGoesToTheNextAdapter(t *testing.T) {
 	}
 }
 
+// TestDecidedCaseHasNoStaleDetail: the detail and the instance message of a
+// case an adapter answered say nothing of an earlier adapter. A case that
+// passed or differs from its expected output has no detail, also when an
+// earlier adapter answered unsupported.
+func TestDecidedCaseHasNoStaleDetail(t *testing.T) {
+	t.Setenv("WBFT_TEST_ADAPTER", "1")
+	dir := t.TempDir()
+	writeCase(t, dir, "test/echo/ok", "value: \"1\"\n", "value: \"1\"\n", "WBFT-TIMER-005")
+	writeCase(t, dir, "test/echo/mismatch", "value: \"2\"\n", "value: \"1\"\n", "WBFT-TIMER-005")
+	for _, impls := range [][][]string{{adapterCmd("normal")}, {adapterCmd("none"), adapterCmd("normal")}} {
+		out, err := Run(context.Background(), Options{Dir: dir, Impls: impls, CaseTimeout: 2 * time.Second, SpecCommit: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range out.Cases {
+			if c.Detail != "" || (c.Path == "test/echo/mismatch") != (c.Diff != "") {
+				t.Errorf("%d adapters, %s: %s, detail %q, diff %q", len(impls), c.Path, c.Result, c.Detail, c.Diff)
+			}
+		}
+		for _, i := range out.Instances["WBFT-TIMER-005"] {
+			if strings.Contains(i.Message, "adapter") {
+				t.Errorf("%d adapters, %s: message %q", len(impls), i.Key, i.Message)
+			}
+		}
+	}
+}
+
 func TestOtherProtocolIsAUsageError(t *testing.T) {
 	t.Setenv("WBFT_TEST_ADAPTER", "1")
 	dir := t.TempDir()
