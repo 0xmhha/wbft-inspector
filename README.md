@@ -381,7 +381,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 35 of them have a checker in this version; the other 35
+pinned specification. 36 of them have a checker in this version; the other 34
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -399,6 +399,19 @@ list, so the sealer indices are not matched with the senders of the votes. A
 decision without a PREPARE quorum of its view in the engine run (a node that
 resumed `Prepared` from its write-ahead log) is undecided, and so is a record
 without sealers in either list.
+
+WBFT-TIMER-042 (the header time of a built block is
+`max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
+configuration, for each build a node reports submitted (`BUILD_FINISHED`)
+whose block some node of the input accepted as a proposal: the accepted
+`PREPREPARE_ACCEPT` gives the header time and the number, the block the
+nodes decided or imported at the height below gives `Time(parent)` through
+an accepted proposal of it, and `unix_now()` lies between the build's
+`BUILD_STARTED` and `BUILD_FINISHED`. A build whose block no node accepted
+is left out, since its header is not in the input; one whose parent time is
+unknown is undecided, and so is a second boundary within the clock margin.
+The wbft simulator writes no build records, so its streams do not exercise
+it.
 
 From frame dumps (`check --frames`), chapter A-07: WBFT-NET-011 (only codes
 0x12..0x15 are sent), -013 (an oversized frame disconnects), -020 (codes
@@ -516,7 +529,7 @@ streams do not exercise it.
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-003, -035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084 .. -088, -090; WBFT-TIMER-030, -031), headers or node RPC
-(WBFT-SM-026, -047, -067, -086; WBFT-TIMER-040, -042, -043), the `MAY`
+(WBFT-SM-026, -047, -067, -086; WBFT-TIMER-040, -043), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-SM-049, WBFT-TIMER-001, -004, -008, -011, -032.
 `wbft-inspector catalog list` prints the current state.
