@@ -337,9 +337,9 @@ func TestSimulatorEvents(t *testing.T) {
 	// deciding them is a regression of the inspector, of the event stream,
 	// of the frame dump or of the blocks. The frame checkers (WBFT-SM-083,
 	// -085, -087, WBFT-NET-011, -043) and the header checkers (WBFT-ENC-021,
-	// WBFT-HDR-011, WBFT-SM-003, -047, -067, -086) need the dumps and the
-	// blocks.
-	for _, id := range []string{"WBFT-ENC-021", "WBFT-HDR-011", "WBFT-NET-011", "WBFT-NET-043", "WBFT-SM-003", "WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-030", "WBFT-SM-039",
+	// WBFT-HDR-011, WBFT-SM-003, -026, -047, -067, -086) need the dumps and
+	// the blocks.
+	for _, id := range []string{"WBFT-ENC-021", "WBFT-HDR-011", "WBFT-NET-011", "WBFT-NET-043", "WBFT-SM-003", "WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-026", "WBFT-SM-030", "WBFT-SM-039",
 		"WBFT-SM-043", "WBFT-SM-046", "WBFT-SM-047", "WBFT-SM-048", "WBFT-SM-050", "WBFT-SM-057", "WBFT-SM-067", "WBFT-SM-077", "WBFT-SM-083", "WBFT-SM-085",
 		"WBFT-SM-086", "WBFT-SM-087", "WBFT-SM-089", "WBFT-TIMER-002",
 		"WBFT-TIMER-003", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-007", "WBFT-TIMER-010", "WBFT-TIMER-012",
