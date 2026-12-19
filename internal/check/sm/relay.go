@@ -155,7 +155,8 @@ func (c noRelayOnErr) Run(_ context.Context, in *check.Inputs, out check.Emitter
 // Scheduled events are lost when the engine stops (A-05 Stop), and a stream
 // may end before the self-delivery; both leave the instance undecided. A
 // send is decided as failed only when the engine went on to process at
-// least minLaterSteps further inputs without the self-delivery.
+// least minLaterSteps further inputs without the self-delivery; for a send
+// without a step, one of the later steps is taken to be its own.
 type selfDelivery struct{ check.Base }
 
 const minLaterSteps = 10
@@ -206,12 +207,18 @@ func unmatched(req string, r *events.Run, i int) verdict.Instance {
 		if x.Kind == "ENGINE_STOP" {
 			return check.Undecided(req, e, verdict.NotExercised, "the engine stopped before the scheduled self-delivery was processed", x)
 		}
-		if x.Step != nil && *x.Step != *e.Step {
+		if x.Step != nil && (e.Step == nil || *x.Step != *e.Step) {
 			steps[*x.Step] = true
 		}
 	}
-	if len(steps) >= minLaterSteps {
-		return check.Fail(req, e, fmt.Sprintf("never processed by the node itself; the engine processed %d further inputs", len(steps)))
+	further := len(steps)
+	if e.Step == nil && further > 0 {
+		// The send has no step (the field is optional): one of the later
+		// steps may be its own.
+		further--
+	}
+	if further >= minLaterSteps {
+		return check.Fail(req, e, fmt.Sprintf("never processed by the node itself; the engine processed %d further inputs", further))
 	}
 	return check.Undecided(req, e, verdict.MissingData, "the stream ends before a self-delivery of the message")
 }
