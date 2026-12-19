@@ -535,7 +535,7 @@ var PublicBehaviours = map[string][]string{
 	"resume_round_proposals": {"WBFT-SM-032", "WBFT-SM-058"},
 	// The highest prepared certificate of a round is chosen again after a
 	// sender replaces its ROUND-CHANGE.
-	"refresh_round_certificates": {"WBFT-SM-055", "WBFT-SM-058", "WBFT-SM-059"},
+	"refresh_round_certificates": {"WBFT-SM-035", "WBFT-SM-055", "WBFT-SM-058", "WBFT-SM-059"},
 	// The bad-block rule clears only the current height's extra seals.
 	"clear_current_extra_seals": {"WBFT-SM-024", "WBFT-SM-067", "WBFT-SM-068"},
 	// A prepared block is validated before it is proposed again, and a
