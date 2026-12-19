@@ -151,8 +151,14 @@ func Aggregate(in []Instance) Result {
 	case r.Pass > 0:
 		// The undecided instances' own reasons stay in Reasons.
 		r.Verdict, r.Reason = CannotDecide, PartlyDecided
-		r.Detail = fmt.Sprintf("%d of %d instances passed and %d could not be decided (most often %s); none failed",
-			r.Pass, r.Instances, r.CannotDecide, representative(r.Reasons))
+		none := "none failed"
+		if n := r.Reasons[NotInBuild]; n > 0 {
+			// A failure on a node whose declared behaviours may explain it
+			// is NOT_IN_BUILD (check.applyOptional).
+			none = fmt.Sprintf("none was decided as failed (NOT_IN_BUILD: %d, which may hide failures)", n)
+		}
+		r.Detail = fmt.Sprintf("%d of %d instances passed and %d could not be decided (most often %s); %s",
+			r.Pass, r.Instances, r.CannotDecide, representative(r.Reasons), none)
 	case r.Instances == 0:
 		r.Verdict, r.Reason = CannotDecide, NotExercised
 		r.Detail = "no instance of the requirement occurred in the input"

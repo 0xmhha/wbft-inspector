@@ -65,3 +65,18 @@ func TestViolationsAreCapped(t *testing.T) {
 		t.Fatalf("%d kept, %d truncated", len(r.Violations), r.ViolationsTruncated)
 	}
 }
+
+// TestPartlyDecidedWithNotInBuild: a failure on a node whose declared
+// behaviours may explain it is undecided (NOT_IN_BUILD, check.applyOptional),
+// so the detail of a partly decided result with such instances does not say
+// that none failed.
+func TestPartlyDecidedWithNotInBuild(t *testing.T) {
+	p := Instance{Requirement: "R", Key: "a", Verdict: Pass}
+	n := Instance{Requirement: "R", Key: "b", Verdict: CannotDecide, Reason: NotInBuild, Message: "the node declares behaviours this build does not know (x); ...: bad"}
+	u := Instance{Requirement: "R", Key: "c", Verdict: CannotDecide, Reason: ObserverScope}
+	r := Aggregate([]Instance{p, n, u, u})
+	want := "1 of 4 instances passed and 3 could not be decided (most often OBSERVER_SCOPE); none was decided as failed (NOT_IN_BUILD: 1, which may hide failures)"
+	if r.Verdict != CannotDecide || r.Reason != PartlyDecided || r.Detail != want {
+		t.Errorf("%s %s %q, want %q", r.Verdict, r.Reason, r.Detail, want)
+	}
+}
