@@ -58,6 +58,17 @@ func TestPublicOnly(t *testing.T) {
 		// first one, which SNET-SYNC-030 forbids.
 		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-030", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-031", true, false},
+		// require_low_s_messages ignores a received message whose outer
+		// signature has a high S, which WBFT-CRYPTO-014 accepts.
+		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-CRYPTO-014", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-MSG-003", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-NET-043", true, false},
+		// require_canonical_round_changes ignores a received ROUND-CHANGE
+		// whose re-encoding differs from its bytes, which WBFT-MSG-032 and
+		// WBFT-ENC-090 accept.
+		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-MSG-032", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-ENC-090", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-MSG-033", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)

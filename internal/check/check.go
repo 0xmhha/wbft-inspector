@@ -588,6 +588,15 @@ var PublicBehaviours = map[string][]string{
 	// that reports a gap of at least a minimum, where SNET-SYNC-030 stops it
 	// only before the first synchronisation completed.
 	"pause_on_resync": {"SNET-SYNC-030"},
+	// A received message whose outer signature has a high S is ignored
+	// (prefilter, reason high_s), where WBFT-CRYPTO-014 accepts it and
+	// WBFT-MSG-003 takes its sender from the recovery.
+	"require_low_s_messages": {"WBFT-CRYPTO-014", "WBFT-MSG-003"},
+	// A received ROUND-CHANGE whose re-encoding differs from its bytes is
+	// ignored (prefilter, reason noncanonical), where WBFT-MSG-032 accepts
+	// the other forms of an absent block or justification and WBFT-ENC-090
+	// signs the re-encoded form.
+	"require_canonical_round_changes": {"WBFT-MSG-032", "WBFT-ENC-090"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not
