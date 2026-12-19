@@ -1,5 +1,8 @@
 // Package message reads what the inspector needs from the devp2p payload of
-// a consensus message (wbft-spec A-03): its view, its digest and its signer.
+// a consensus message (wbft-spec A-03): its view, its digest and its signer,
+// and the parts that checkers compare as sent (the seal of a vote, the
+// prepared block and justification of a ROUND-CHANGE, the justification of a
+// PRE-PREPARE).
 // The signer is recovered from message_signing_payload, rlp([code,
 // signed_fields]), with the reference's recovery rules. It does not check a
 // message any further: the node judged it, and the frame dump says how.
@@ -41,6 +44,9 @@ type Message struct {
 	// Header is the RLP encoding of a PRE-PREPARE's proposal header, nil
 	// for other messages and a PRE-PREPARE without a proposal.
 	Header []byte
+	// Seal is the prepare or commit seal of a PREPARE or COMMIT as sent,
+	// nil for other messages. Its BLS signature is not verified.
+	Seal []byte
 }
 
 // Decode reads a legacy-only naked payload and recovers its outer signer.
@@ -99,6 +105,7 @@ func fields(code uint64, payload []byte) (*Message, rlp.Item, []byte, error) {
 		}
 		copy(m.Digest[:], f[2].Content)
 		m.HasDigest = true
+		m.Seal = f[3].Content
 		signed, sig = outer[0], outer[1].Content
 	case CodePreprepare:
 		// [[[sequence, round, proposal], signature], [round_changes, prepares]]
@@ -142,29 +149,9 @@ func fields(code uint64, payload []byte) (*Message, rlp.Item, []byte, error) {
 		if len(outer) != 3 {
 			return nil, rlp.Item{}, nil, fmt.Errorf("message: %d items, want 3", len(outer))
 		}
-		sp, err := outer[0].Items()
-		if err != nil || len(sp) != 2 {
-			return nil, rlp.Item{}, nil, fmt.Errorf("message: signed round change of %d items: %v", len(sp), err)
-		}
-		f, err := sp[0].Items()
-		if err != nil || len(f) != 3 {
-			return nil, rlp.Item{}, nil, fmt.Errorf("message: round change payload of %d items: %v", len(f), err)
-		}
-		if err := m.view(f[0], f[1]); err != nil {
+		if m, signed, sig, err = roundChangeSigned(outer[0]); err != nil {
 			return nil, rlp.Item{}, nil, err
 		}
-		prepared, err := f[2].Items()
-		if err != nil {
-			return nil, rlp.Item{}, nil, err
-		}
-		if len(prepared) == 2 && !prepared[1].List && len(prepared[1].Content) == 32 {
-			copy(m.Digest[:], prepared[1].Content)
-			m.HasDigest = true
-			if r, err := prepared[0].Uint(); err == nil {
-				m.PreparedRound = r
-			}
-		}
-		signed, sig = sp[0], sp[1].Content
 	default:
 		return nil, rlp.Item{}, nil, fmt.Errorf("message: code %#x is not a consensus message", code)
 	}
