@@ -250,7 +250,7 @@ var (
 	engineStates    = []string{"running", "stopped", "syncing"}
 	connEvents      = []string{"handshake", "hello", "eth_registered", "istanbul_attached", "closed"}
 	closedBys       = []string{"self", "peer", "unknown"}
-	closeCauses     = []string{"frame", "engine_stopped", "queue_overflow", "replaced", "write_error", "shutdown", "other"}
+	closeCauses     = []string{"frame", "engine_stopped", "queue_overflow", "replaced", "write_error", "shutdown", "other", "invalid_signatures"}
 	checkClasses    = []string{"", "PROCESS", "FUTURE", "OLD", "INVALID", "EXTRA_SEAL", "TOO_FAR", "prefilter"}
 	outcomeVias     = []string{"direct", "backlog", "future_block", "self"}
 	addressPattern  = regexp.MustCompile(`^0x[0-9a-f]{40}$`)

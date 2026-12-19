@@ -250,6 +250,26 @@ func TestValidateFinds(t *testing.T) {
 	}
 }
 
+// TestValidateAcceptsEveryCloseCause: a close by the node may carry each cause
+// the wbft transport reports (p2p/transport: the Close causes), among them
+// invalid_signatures, for a peer disconnected under the disconnect_invalid_signers
+// option. Only frame and engine_stopped closes name a frame (of).
+func TestValidateAcceptsEveryCloseCause(t *testing.T) {
+	for _, cause := range []string{"engine_stopped", "queue_overflow", "replaced", "write_error", "shutdown", "other", "invalid_signatures"} {
+		t.Run(cause, func(t *testing.T) {
+			dir := copyFixture(t)
+			editLines(t, dir, first(isType("conn"), func(r map[string]any) { r["event"], r["by"], r["cause"] = "closed", "self", cause }))
+			d, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res := Validate(d); len(res.Problems) != 0 {
+				t.Fatalf("problems %q", res.Problems)
+			}
+		})
+	}
+}
+
 // TestLoadEmpty refuses a directory without frame files.
 func TestLoadEmpty(t *testing.T) {
 	if _, err := Load(t.TempDir()); err == nil {
