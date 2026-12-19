@@ -25,6 +25,30 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
+// prepareZeroSignature is the payload of the wbft-spec case
+// encoding/signing_payload/prepare_zero_signature: prepare_key1 with 65
+// zero bytes as its signature, which does not recover.
+const prepareZeroSignature = "0xf8caf8850280a06284d1a2d0a027e77a8249b3ab24207ef68a2f5b98236cc4b044b6aaf5a10a1eb860b9ed2c8ca8ef593fa5b1749082a5bc211460b913a9c5a3eec8770d5acff6bf6501dfa61735f6cdd045e5e75a9489801a0bca5554be5abae320e5d883dae61838ad5765c1427cb4a5672dabd5649969760505ff7aaee60aa2e2e5a623af1726a1b8410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+// TestView reads the view of a message without recovering its signer: the
+// view of prepare_zero_signature, whose signature does not recover, and no
+// view of a payload that is not a consensus message.
+func TestView(t *testing.T) {
+	if _, err := Decode(CodePrepare, unhex(t, prepareZeroSignature)); err == nil {
+		t.Fatal("the zero signature recovered")
+	}
+	seq, round, err := View(CodePrepare, unhex(t, prepareZeroSignature))
+	if err != nil || seq.String() != "2" || round.String() != "0" {
+		t.Fatalf("view %v %v %v, want (2, 0)", seq, round, err)
+	}
+	if _, _, err := View(0x16, unhex(t, prepareZeroSignature)); err == nil {
+		t.Fatal("a view of code 0x16")
+	}
+	if _, _, err := View(CodePrepare, unhex(t, prepareZeroSignature)[:40]); err == nil {
+		t.Fatal("a view of a truncated payload")
+	}
+}
+
 // TestDecode reads the view, digest and signer of prepare_key1, and refuses
 // it under another code, truncated, and with its signature changed.
 func TestDecode(t *testing.T) {

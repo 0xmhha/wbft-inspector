@@ -324,6 +324,36 @@ requirements:
 A node that declares only behaviours of the list keeps its failures of every
 requirement they do not change.
 
+The chain-level consensus rules of a wbft chain configuration
+(`wbftRules.consensusRules`) are not node behaviours: a node writes every
+configured rule with its activation height in the `rule_activations` object
+of `NODE_START`, and lists in `improvements`, with the source `chain`, the
+rules active when it starts. A rule changes the requirements of
+`check.ChainRules` from its activation height on, and nothing below it; a
+failure of such a requirement at or above the activation is `NOT_IN_BUILD`,
+and `MISSING_DATA` when the instance has no height. The height of an
+instance is the number of its header, the view sequence (or the `number`) of
+its event, or the sequence of the consensus message of its frame.
+
+| Chain rule | Requirements it changes |
+|---|---|
+| `rejectNumberJump` | WBFT-HDR-070, WBFT-HDR-080 |
+| `minimalSealerBitmap` | WBFT-HDR-100 |
+| `stableCandidateSort` | WBFT-EPOCH-016, WBFT-EPOCH-020, WBFT-EPOCH-021 |
+| `firstProposerDiligenceCap` | WBFT-EPOCH-013, WBFT-EPOCH-020, WBFT-EPOCH-021 |
+| `committedEpochDiligence` | WBFT-EPOCH-008, WBFT-EPOCH-013, WBFT-EPOCH-020, WBFT-EPOCH-021 |
+| `replayPerBlockPolicy` | WBFT-EPOCH-013, WBFT-EPOCH-020, WBFT-EPOCH-021 |
+| `epochInfoInProposal` | WBFT-EPOCH-007, WBFT-EPOCH-020, WBFT-EPOCH-021 |
+| `blsRandao` | WBFT-HDR-014, WBFT-HDR-060, WBFT-HDR-089, WBFT-CRYPTO-050 |
+| `roundChangeDomain` | WBFT-MSG-002, WBFT-MSG-003 |
+
+The reveal checks follow a `blsRandao` activation of the chain configuration
+given (`--chain-config`), so a failure of WBFT-HDR-014 or WBFT-HDR-060 stays a
+failure when that configuration has the activation the node declares, and is
+`INCONSISTENT_INPUT` when it has another or none. A chain rule this build does
+not know leaves every failure of the node undecided, as an unknown behaviour
+does.
+
 A failure that a behaviour this build does not know may explain is not
 hidden. Besides its `CANNOT_DECIDE` instance, the report has an observation
 of kind `undecided_failure` for each node and requirement: `imp` names the
