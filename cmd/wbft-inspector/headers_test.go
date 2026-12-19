@@ -10,6 +10,10 @@ import (
 	"github.com/0xmhha/wbft-inspector/internal/report"
 )
 
+// TestHeadersCLI checks the P0 requirements on the public testnet headers.
+// Two are partly decided: WBFT-HDR-014 (the aggregated seals are not
+// verified) and WBFT-SM-086 (the sealer counts pass; without frames or
+// event streams no sealer's vote is shown).
 func TestHeadersCLI(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCheck([]string{"--blocks", "../../internal/headers/testdata", "--chain-config", "../../internal/headers/testdata/config.json", "--from", "1", "--to", "3", "--header-node", "archive", "--checks", "P0"}, &stdout, &stderr)
@@ -20,7 +24,7 @@ func TestHeadersCLI(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Run.Network == nil || r.Run.Network.ChainID != "8283" || r.Run.Range == nil || r.Run.Range.From != "1" || r.Run.Range.To != "3" || r.Summary.Requirements.Pass != 7 || r.Summary.Requirements.PartlyDecided != 1 {
+	if r.Run.Network == nil || r.Run.Network.ChainID != "8283" || r.Run.Range == nil || r.Run.Range.From != "1" || r.Run.Range.To != "3" || r.Summary.Requirements.Pass != 7 || r.Summary.Requirements.PartlyDecided != 2 {
 		t.Fatal(r.Run, r.Summary)
 	}
 	if len(r.Observations) == 0 || len(r.Observations[0].Evidence) == 0 {
