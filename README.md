@@ -381,7 +381,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 40 of them have a checker in this version; the other 30
+pinned specification. 41 of them have a checker in this version; the other 29
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -487,6 +487,15 @@ COMMITs, with different digests for one view within one run), from the
 payloads of the node's own sent frames: the signer is recovered from each
 payload (relays of other validators' messages are left out), and runs are
 judged apart because the property does not hold across a restart.
+Also from the node's own sent frames, WBFT-SM-090 (a ROUND-CHANGE has
+`prepared_round < round`, except that one from the retry timer may have
+`prepared_round == round`): one instance per own ROUND-CHANGE with a
+prepared pair in a run, a message sent to several peers being one. A larger
+prepared round fails; an equal one fails when a frame of the message has
+the cause `broadcast`, passes when its frames have the cause `retry`, and is
+undecided when the run holds it only as another re-send (such as `replay`).
+A ROUND-CHANGE signed in a chain-bound signing domain is left out, since
+this build does not recover its signer.
 With the event stream of the same run, chapter A-10: WBFT-SEC-041 (a
 node that receives two valid signatures of one validator on different
 digests for one view reports it), the cross-check of the node's EVIDENCE
@@ -565,7 +574,7 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-003, -035, -037, -040, -044, -053, -054, -059, -062, -064,
--084 .. -088, -090; WBFT-TIMER-030, -031), headers or node RPC
+-084 .. -088; WBFT-TIMER-030, -031), headers or node RPC
 (WBFT-SM-026, -047, -067, -086), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.

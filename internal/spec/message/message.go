@@ -34,7 +34,10 @@ type Message struct {
 	// proposal and a ROUND-CHANGE without a prepared round.
 	Digest    [32]byte
 	HasDigest bool
-	Signer    [20]byte
+	// PreparedRound is the prepared round of a ROUND-CHANGE with a prepared
+	// pair, nil for other messages and a ROUND-CHANGE without one.
+	PreparedRound *big.Int
+	Signer        [20]byte
 	// Header is the RLP encoding of a PRE-PREPARE's proposal header, nil
 	// for other messages and a PRE-PREPARE without a proposal.
 	Header []byte
@@ -157,6 +160,9 @@ func fields(code uint64, payload []byte) (*Message, rlp.Item, []byte, error) {
 		if len(prepared) == 2 && !prepared[1].List && len(prepared[1].Content) == 32 {
 			copy(m.Digest[:], prepared[1].Content)
 			m.HasDigest = true
+			if r, err := prepared[0].Uint(); err == nil {
+				m.PreparedRound = r
+			}
 		}
 		signed, sig = sp[0], sp[1].Content
 	default:

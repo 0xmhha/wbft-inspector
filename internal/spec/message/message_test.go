@@ -124,3 +124,31 @@ func TestSpecVectors(t *testing.T) {
 	}
 	t.Logf("%d cases", n)
 }
+
+// Round changes signed with wbft (codec.SigningPayload, ecdsa.SignData) by
+// the key 0x11..11 for view (5, 2): without a prepared pair, and with the
+// prepared round 1 and the digest 0x0d00..00.
+const (
+	roundChangeNoPair = "f84bf847c30502c0b841e867df2cd8ee2efee9d8e159d26bd25e837dab81fa33aaff53e15d9e4f67734b334ee8432075b3575aeb1e0122e4088f1e54d261a239f649b37dd457949b4e1b00c0c0"
+	roundChangePair1  = "f86df869e50502e201a00d00000000000000000000000000000000000000000000000000000000000000b841b0e7bd584a4b1b9f7f28dcb499afe26407327040bbe35b3a80c974ab896b907b390770fc885325ba34226b48dce4254d3aa599d176e2795b2beed59a4e9833ff01c0c0"
+)
+
+// TestDecodeRoundChangePreparedPair reads the prepared round and digest of
+// a ROUND-CHANGE, and none of a ROUND-CHANGE without a prepared pair.
+func TestDecodeRoundChangePreparedPair(t *testing.T) {
+	m, err := Decode(CodeRoundChange, unhex(t, roundChangePair1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hex.EncodeToString(m.Signer[:]) != "19e7e376e7c213b7e7e7e46cc70a5dd086daff2a" || m.Sequence.String() != "5" || m.Round.String() != "2" ||
+		!m.HasDigest || m.Digest[0] != 0x0d || m.PreparedRound == nil || m.PreparedRound.String() != "1" {
+		t.Fatalf("decoded %+v", m)
+	}
+	m, err = Decode(CodeRoundChange, unhex(t, roundChangeNoPair))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hex.EncodeToString(m.Signer[:]) != "19e7e376e7c213b7e7e7e46cc70a5dd086daff2a" || m.HasDigest || m.PreparedRound != nil {
+		t.Fatalf("decoded %+v", m)
+	}
+}
