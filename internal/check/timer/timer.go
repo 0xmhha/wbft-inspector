@@ -165,11 +165,11 @@ type staleExpiry struct{ check.Base }
 
 func (c staleExpiry) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
 	const req = "WBFT-TIMER-014"
-	armed := map[[3]string]bool{} // run, engine run, gen of round-timer arms
+	armed := map[[4]string]bool{} // node, run, engine run, gen of round-timer arms
 	check.Walk(in, func(r *events.Run, i int, st *events.State) {
 		e := r.Events[i]
 		er, _ := e.Int("engine_run")
-		k := [3]string{r.ID, fmt.Sprint(er), fmt.Sprint(gen(e))}
+		k := [4]string{r.Node, r.ID, fmt.Sprint(er), fmt.Sprint(gen(e))}
 		if isArm(events.TimerRound)(e) {
 			armed[k] = true
 			return
