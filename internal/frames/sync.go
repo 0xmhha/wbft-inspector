@@ -46,13 +46,20 @@ type SyncControl struct {
 	RequestSource     *SyncRequestSource `json:"request_source,omitempty"`
 }
 
+// syncTraceVersionKnown reports whether this reader knows a declared sync
+// trace version: 1, or 2, which a node with pause_on_resync declares. The
+// journal records of version 2 may also carry the gap the application
+// reported and the reason and limits of a pause; the exported sync controls
+// carry none of them, so both versions are read alike.
+func syncTraceVersionKnown(version string) bool { return version == "1" || version == "2" }
+
 func syncTraceValid(t *SyncTrace) bool {
 	if t == nil {
 		return false
 	}
 	_, requests := SchedulerUint(t.Requests)
 	_, operations := SchedulerUint(t.Operations)
-	return t.Version == "1" && t.Complete != nil && t.EventCursor == "next_sequence" && requests && operations
+	return syncTraceVersionKnown(t.Version) && t.Complete != nil && t.EventCursor == "next_sequence" && requests && operations
 }
 
 func syncControlValid(c *SyncControl, linked bool) bool {

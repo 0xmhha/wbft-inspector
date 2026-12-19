@@ -324,3 +324,45 @@ func TestPauseOnResyncLaterStopIsUndecided(t *testing.T) {
 		})
 	}
 }
+
+// A node that enables pause_on_resync declares sync trace version 2. Its
+// source is read like a version 1 source and SNET-SYNC-030 is judged on it:
+// the later stop is undecided (NOT_IN_BUILD) on the node that declares the
+// option and a failure on a node that does not, and the other handlings are
+// decided as for version 1. A version 3 source is not read.
+func TestSyncTraceVersionTwoSourceIsJudged(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		declared      bool
+		want          verdict.Verdict
+	}{
+		{"version 2 declared", "2", true, verdict.CannotDecide},
+		{"version 2 not declared", "2", false, verdict.Fail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := laterStop()
+			s.frames[0]["sync_trace"].(row)["version"] = tc.version
+			if tc.declared {
+				s.events[0]["improvements"] = []row{{"name": "pause_on_resync", "source": "node"}}
+			}
+			in := inputs(t, s)
+			in.Given = map[check.Kind]bool{check.Events: true, check.Frames: true, check.SyncObservations: true}
+			got := check.Run(context.Background(), in, map[string]bool{requirement: true}).Instances[requirement]
+			if len(got) != 6 || got[4].Verdict != tc.want || tc.want == verdict.CannotDecide && got[4].Reason != verdict.NotInBuild {
+				t.Fatalf("later stop %+v", got)
+			}
+			for _, i := range got[:4] {
+				if i.Verdict != verdict.Pass {
+					t.Fatalf("handling before the later cycle %+v", i)
+				}
+			}
+		})
+	}
+	s := laterStop()
+	s.frames[0]["sync_trace"].(row)["version"] = "3"
+	root := t.TempDir()
+	writeRows(t, filepath.Join(root, "frames-"+testRun+".jsonl"), s.frames)
+	if d, err := frames.Load(root); err == nil && len(d.Malformed) == 0 {
+		t.Fatal("version 3 sync trace read")
+	}
+}
