@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -38,5 +39,20 @@ func TestHeaderRPCCommandSanitized(t *testing.T) {
 		if strings.Contains(text, "dummy") || strings.Contains(text, "private") || strings.Contains(text, "secret") || !strings.Contains(text, "https://example.invalid") {
 			t.Fatal(text)
 		}
+	}
+}
+
+// TestHeadersKeepLogWindowOption: a check of headers and a log window
+// records the options of both in run.options: the log window and the
+// header capabilities.
+func TestHeadersKeepLogWindowOption(t *testing.T) {
+	const node = "0xa79140f1543ba4be52a0bb330e8088c67a89e655"
+	logsDir := filepath.Join("..", "..", "internal", "logs", "testdata")
+	_, r, stderr := runCLI(t, "check", "--logs", node+"="+filepath.Join(logsDir, "node.log"), "--log-profile", filepath.Join(logsDir, "wbft-profile.json"),
+		"--log-from", "2000-01-01T00:00:00Z", "--log-to", "2100-01-01T00:00:00Z",
+		"--blocks", "../../internal/headers/testdata", "--chain-config", "../../internal/headers/testdata/config.json", "--from", "1", "--to", "3", "--header-node", "archive", "--checks", "P0")
+	o := r.Run.Options
+	if _, ok := o["header_capabilities"]; !ok || o["log_from"] != "2000-01-01T00:00:00Z" || o["log_to"] != "2100-01-01T00:00:00Z" {
+		t.Fatalf("options %v: %s", o, stderr)
 	}
 }

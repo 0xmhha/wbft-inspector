@@ -47,7 +47,10 @@ func loadHeaders(ctx context.Context, in *check.Inputs, rep *report.Report, o he
 	if r.ChainID == "" {
 		return "", fmt.Errorf("offline headers need chainId in --chain-config")
 	}
-	rep.Run.Options = map[string]any{"header_capabilities": r.Capabilities}
+	if rep.Run.Options == nil {
+		rep.Run.Options = map[string]any{}
+	}
+	rep.Run.Options["header_capabilities"] = r.Capabilities
 	scan, err := r.Analyze(in.Config)
 	if err != nil {
 		return "", err
