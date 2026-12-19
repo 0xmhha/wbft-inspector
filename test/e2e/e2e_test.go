@@ -246,7 +246,7 @@ func TestSimulatorEvents(t *testing.T) {
 		"WBFT-SM-043", "WBFT-SM-046", "WBFT-SM-048", "WBFT-SM-050", "WBFT-SM-057", "WBFT-SM-077", "WBFT-SM-089", "WBFT-TIMER-002",
 		"WBFT-TIMER-003", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-007", "WBFT-TIMER-010", "WBFT-TIMER-012",
 		"WBFT-TIMER-013", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-018", "WBFT-TIMER-020", "WBFT-TIMER-021",
-		"WBFT-TIMER-022", "WBFT-TIMER-023", "WBFT-TIMER-041"} {
+		"WBFT-TIMER-022", "WBFT-TIMER-023", "WBFT-TIMER-030", "WBFT-TIMER-041"} {
 		if decided[id]["PASS"] == 0 {
 			t.Errorf("%s was not decided PASS in any scenario: %v", id, decided[id])
 		}
