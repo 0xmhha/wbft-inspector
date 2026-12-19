@@ -94,6 +94,9 @@ func chainRuleInputs(t *testing.T, improvements []map[string]string, activations
 // activation and contradicts the input (INCONSISTENT_INPUT) when it gives
 // another, also below the node's activation from a lower one of the
 // configuration, where the content check already applies the BLS reveal.
+// A WBFT-HDR-060 failure is kept whenever the order check applied no
+// reveal (no configuration, no chain id, or a reveal activation): the
+// steps it applied do not read the reveal.
 func TestChainRulesByHeight(t *testing.T) {
 	chain := func(names ...string) []map[string]string {
 		var out []map[string]string
@@ -141,7 +144,13 @@ func TestChainRulesByHeight(t *testing.T) {
 			[]want{{"header:00000000000000000005:WBFT-HDR-014", verdict.Fail, ""}, {"header:00000000000000000010:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput},
 				{"header:00000000000000000020:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput}, {"header:00000000000000000035:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput}}, false},
 		{"reveal without a configuration", nil, map[string]string{"rejectNumberJump": "0", "blsRandao": "3"}, nil, "WBFT-HDR-060",
-			[]want{{"frame:r:2", verdict.CannotDecide, verdict.NotInBuild}}, false},
+			[]want{{"frame:r:2", verdict.Fail, ""}, {"frame:r:3", verdict.Fail, ""}}, false},
+		{"order check without a chain id", nil, map[string]string{"blsRandao": "3"}, &params.Config{}, "WBFT-HDR-060",
+			[]want{{"frame:r:2", verdict.Fail, ""}}, false},
+		{"order check with a reveal activation", nil, map[string]string{"blsRandao": "3"}, at(5), "WBFT-HDR-060",
+			[]want{{"frame:r:2", verdict.Fail, ""}}, false},
+		{"order check with the ECDSA reveal", nil, map[string]string{"blsRandao": "3"}, &params.Config{ChainID: big.NewInt(1)}, "WBFT-HDR-060",
+			[]want{{"frame:r:1", verdict.Fail, ""}, {"frame:r:2", verdict.CannotDecide, verdict.InconsistentInput}}, false},
 	} {
 		in := chainRuleInputs(t, c.improvements, c.activations)
 		in.Config = c.config

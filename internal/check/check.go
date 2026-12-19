@@ -660,7 +660,8 @@ func publicOnly(node *events.NodeInfo, req string) (only, changes bool) {
 // activation height: a failure of such a requirement there is undecided
 // (NOT_IN_BUILD, or INCONSISTENT_INPUT for a BLS reveal activation the
 // chain configuration given contradicts, for the reveal content check also
-// below the node's activation from a lower one of the configuration), and
+// below the node's activation from a lower one of the configuration; a
+// failure of the proposal order check that applied no reveal stays), and
 // MISSING_DATA when the instance has no height. A chain rule this build
 // does not know leaves every failure of the node undecided, as an unknown
 // behaviour does.

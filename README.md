@@ -348,12 +348,16 @@ its event, or the sequence of the consensus message of its frame.
 | `roundChangeDomain` | WBFT-MSG-002, WBFT-MSG-003 |
 
 The reveal checks follow a `blsRandao` activation of the chain configuration
-given (`--chain-config`), so a failure of WBFT-HDR-014 or WBFT-HDR-060 stays a
-failure when that configuration has the activation the node declares, and is
+given (`--chain-config`), so a failure of WBFT-HDR-014 stays a failure when
+that configuration has the activation the node declares, and is
 `INCONSISTENT_INPUT` when it has another or none. The content check applies
 the BLS reveal from the configuration's activation, so a lower one makes a
 WBFT-HDR-014 failure `INCONSISTENT_INPUT` from there, below the node's
-activation too. A chain rule this build does
+activation too. The proposal order check (WBFT-HDR-060) applies the ECDSA
+reveal (H18) only when the configuration has a chain id and no activation;
+then a failure of it at or above the node's activation is
+`INCONSISTENT_INPUT`, and otherwise it stays a failure, since the steps the
+check applies do not read the reveal. A chain rule this build does
 not know leaves every failure of the node undecided, as an unknown behaviour
 does.
 
