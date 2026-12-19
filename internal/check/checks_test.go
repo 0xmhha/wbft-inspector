@@ -494,6 +494,7 @@ var wbftNodeOptions = []string{
 	"verify_merged_prev_seals", "check_epoch_info_presence", "defer_validator_start", "drop_legacy_inbound",
 	"prev_seal_by_parent_hash", "allow_32_byte_vanity", "advance_on_commit_header_failure",
 	"disconnect_invalid_signers", "pause_on_resync", "require_low_s_messages", "require_canonical_round_changes",
+	"ignore_local_bad_blocks",
 }
 
 // A node that enables one wbft node option keeps its failures of every
