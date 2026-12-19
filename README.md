@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 55 of them have a checker in this version; the other 15
+pinned specification. 56 of them have a checker in this version; the other 14
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -638,6 +638,19 @@ With the headers and the chain configuration, a signer other than
 signer is not recovered, or, with the headers, whose recovered signer is not
 in `V(h)` (a ROUND-CHANGE of a chain-bound signing domain is signed over
 another payload), leaves the message undecided (`OBSERVER_SCOPE`).
+WBFT-SM-062 (the receiver of a PRE-PREPARE of round > 0 applies
+`is_justified` with the message's view and `Q` of its validator set, and the
+sender applies it with its current view) is decided from the same frames,
+with `is_justified` and `Q` as for WBFT-SM-084. Each own PRE-PREPARE of
+round > 0 of a run must be justified for its view. Each received one the
+node processed (outcome check `PROCESS`, rows 13 to 15) is an instance: not
+justified, it fails when the node accepted it (row 15) or deferred it as a
+proposal from the future (row 14), and passes when it rejected it (row
+13); justified, it passes when accepted or deferred, and when rejected it
+passes if an earlier check fails (with the headers, a sender other than the
+view's proposer; a proposal number other than the sequence) or the node
+recorded a rejection of the proposal (`--rejections`), and is undecided
+otherwise (`OBSERVER_SCOPE`, or `MISSING_DATA` without the proposer).
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -750,8 +763,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -037, -040, -044, -054, -059, -062, -064), the
-`MAY`
+captures (WBFT-SM-035, -037, -040, -044, -054, -059, -064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
