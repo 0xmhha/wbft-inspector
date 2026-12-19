@@ -123,7 +123,9 @@ requirement is `PASS` only when every instance was decided and passed: an
 undecided instance may hide a failure. Each result's `coverage` counts the
 passed, failed and undecided instances apart, with the reasons of the
 undecided ones. A `PARTLY_DECIDED` result also says in its `detail` how
-many instances passed and how many could not be decided. The summary counts
+many instances passed and how many could not be decided, and how many of
+those are `NOT_IN_BUILD`, which may be failures that a node's declared
+behaviours explain (see [Builds](#builds)). The summary counts
 `partly_decided` as part of `cannot_decide`. `check` ends by writing the
 counts on standard error in one line, for example:
 
