@@ -24,15 +24,25 @@ const reqNoKick = "WBFT-NET-044"
 // or of its outcomes when it waited, as for WBFT-NET-043):
 //
 //   - a close by the node whose of names the frame fails;
-//   - a close by the node with cause other on that peer's stream after the
-//     frame's final outcome and before the next outcome decided for a frame
-//     of that peer leaves it undecided: why the node closed it is not known
-//     (an outcome decided later than the frame, by the runner or the core,
-//     comes after the peer's next frames, so the window starts at the
-//     outcome);
+//   - after the frame's final outcome and before the next outcome decided
+//     for a frame of that peer (an outcome decided later than the frame, by
+//     the runner or the core, comes after the peer's next frames, so the
+//     window starts at the outcome), the first close by the node on that
+//     peer's stream with cause invalid_signatures or other decides it:
+//     invalid_signatures fails it, since the node closes for that cause
+//     only after frames whose signature it could not recover, which end in
+//     IGNORE; other leaves it undecided, since why the node closed is not
+//     known;
 //   - otherwise it passes. Closes by the peer, or that the dump does not
 //     attribute (unknown, or an older dump without by), are not the node's
 //     decision and are not counted, so an older dump passes every frame.
+//
+// A close for invalid signatures follows the outcome of the frame that
+// crossed the node's limit, or, when it was journaled before that frame,
+// the outcome of the one before it; either is failed. The frames counted
+// before them are not: the dump does not tell which ones the node counted.
+// A node that declares disconnect_invalid_signers has its failures of the
+// rule undecided (check.PublicBehaviours).
 type noDisconnectForIgnore struct{ check.Base }
 
 func (c noDisconnectForIgnore) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -83,19 +93,23 @@ func (c noDisconnectForIgnore) run(recs []*frames.Record, out check.Emitter) {
 		if j, ok := decided[r.Seq]; ok {
 			from = j
 		}
-		var other *frames.Record
+		var after *frames.Record // the node's first close for invalid signatures or another reason
 		for _, l := range recs[from+1:] {
 			if p := decides(l); p != nil && *p == *r.Peer {
 				break
 			}
-			if closedBySelf(l) && l.Peer != nil && *l.Peer == *r.Peer && l.Cause == "other" {
-				other = l
+			if closedBySelf(l) && l.Peer != nil && *l.Peer == *r.Peer && (l.Cause == "other" || l.Cause == "invalid_signatures") {
+				after = l
 				break
 			}
 		}
-		if other != nil {
+		switch {
+		case after != nil && after.Cause == "invalid_signatures":
+			emit(out, reqNoKick, r, false, fmt.Sprintf("received %s ended in IGNORE; the node then closed the peer's stream for invalid signatures (cause invalid_signatures)", r.Code))
+			continue
+		case after != nil:
 			out.Emit(check.FrameInstance(reqNoKick, r, verdict.CannotDecide, verdict.ObserverScope,
-				fmt.Sprintf("received %s ended in IGNORE; the node then closed the peer's stream for another reason (%q)", r.Code, other.Reason)))
+				fmt.Sprintf("received %s ended in IGNORE; the node then closed the peer's stream for another reason (%q)", r.Code, after.Reason)))
 			continue
 		}
 		emit(out, reqNoKick, r, true, fmt.Sprintf("received %s ended in IGNORE; the node did not close the peer's stream for it", r.Code))
