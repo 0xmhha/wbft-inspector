@@ -232,7 +232,9 @@ func TestGuardOrFailedCallDoesNotInventPolicyPass(t *testing.T) {
 	}
 }
 
-func TestObservedLaterStopFailsEvenWhenShutdownNeedsNoAdditionalStop(t *testing.T) {
+// laterStop is the controlled source in which the node stops the core while
+// handling a later downloader cycle, after the first successful sync.
+func laterStop() controlledSource {
 	s := controlled()
 	s.events[7] = row{"v": 1, "node": testNode, "run": testRun, "seq": 7, "kind": "ENGINE_STOP", "t_wall": "2026-01-01T00:00:00Z", "t_mono_ns": 7}
 	s.events[8] = row{"v": 1, "node": testNode, "run": testRun, "seq": 8, "kind": "NEW_HEAD", "number": "4", "hash": testHash, "t_wall": "2026-01-01T00:00:00Z", "t_mono_ns": 8}
@@ -245,7 +247,11 @@ func TestObservedLaterStopFailsEvenWhenShutdownNeedsNoAdditionalStop(t *testing.
 	c = s.frames[12]["sync_control"].(row)
 	c["running_before"] = false
 	c["running_after"] = false
-	out := judge(t, inputs(t, s))
+	return s
+}
+
+func TestObservedLaterStopFailsEvenWhenShutdownNeedsNoAdditionalStop(t *testing.T) {
+	out := judge(t, inputs(t, laterStop()))
 	if len(out) != 6 || out[4].Verdict != verdict.Fail {
 		t.Fatal(out)
 	}
@@ -280,5 +286,41 @@ func TestUnexercisedLaterCycleKeepsOverallPolicyUndecided(t *testing.T) {
 	last := out[4]
 	if last.Verdict != verdict.CannotDecide || last.Reason != verdict.NotExercised {
 		t.Fatal(last)
+	}
+}
+
+// A node that enables pause_on_resync stops the core during a later
+// synchronisation on purpose, so the later stop that fails SNET-SYNC-030 on
+// any other node is undecided (NOT_IN_BUILD) on it.
+func TestPauseOnResyncLaterStopIsUndecided(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		improvements []row
+		want         verdict.Verdict
+	}{
+		{"not declared", nil, verdict.Fail},
+		{"another option", []row{{"name": "commit_watchdog", "source": "node"}}, verdict.Fail},
+		{"declared", []row{{"name": "pause_on_resync", "source": "node"}}, verdict.CannotDecide},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := laterStop()
+			if tc.improvements != nil {
+				s.events[0]["improvements"] = tc.improvements
+			}
+			in := inputs(t, s)
+			in.Given = map[check.Kind]bool{check.Events: true, check.Frames: true, check.SyncObservations: true}
+			out := check.Run(context.Background(), in, map[string]bool{requirement: true})
+			got := out.Instances[requirement]
+			if len(got) != 6 || got[4].Verdict != tc.want || tc.want == verdict.CannotDecide && got[4].Reason != verdict.NotInBuild {
+				t.Fatalf("%s: later stop %+v", tc.name, got)
+			}
+			// A behaviour of the list is not reported as one this build
+			// does not know.
+			for _, o := range out.Observations {
+				if o.Kind == check.UndecidedFailure && tc.want == verdict.CannotDecide {
+					t.Errorf("%s: observation for a behaviour the build knows: %s", tc.name, o.Note)
+				}
+			}
+		})
 	}
 }
