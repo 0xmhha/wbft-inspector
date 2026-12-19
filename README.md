@@ -44,7 +44,10 @@ wbft-inspector check --events events/ --chain-config genesis.json --out report.j
   `--header-cache DIR --offline` to repeat a captured snapshot. A cache
   is bound to chain ID, genesis hash, node label and sanitized RPC origin;
   checksums detect corrupt files. `--header-node LABEL` identifies whose
-  current seals are observed. RPC batches have at most 100 requests, at
+  current seals are observed. The behaviours and chain rules a node
+  declares in its events apply to the header checks only when LABEL is
+  that node's address (in any letter case); the default `rpc` binds the
+  copy to no node. RPC batches have at most 100 requests, at
   most five per second, transport retries and optional-method probes.
   Network and range metadata connect the report to analyzer header views.
 - The independent header model checks eight public content requirements:
