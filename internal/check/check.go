@@ -600,6 +600,15 @@ var PublicBehaviours = map[string][]string{
 	// the other forms of an absent block or justification and WBFT-ENC-090
 	// signs the re-encoded form.
 	"require_canonical_round_changes": {"WBFT-MSG-032", "WBFT-ENC-090"},
+	// The bad-block record of a local cause (the parent not stored, a block
+	// in the future by the local clock, a stopping node, state not
+	// available) is skipped by the proposal check, the release of a
+	// prepared block and the commit watchdog, where WBFT-HDR-061 rejects the
+	// proposal, WBFT-SM-024 releases the pair, WBFT-SEC-081 sends no vote
+	// and WBFT-APP-100 does not decide the block again. IMPORT_FAIL does not
+	// say whether a record is local, so a failure of the four on a node
+	// that declares the option is undecided whatever the record's cause.
+	"ignore_local_bad_blocks": {"WBFT-HDR-061", "WBFT-SEC-081", "WBFT-APP-100", "WBFT-SM-024"},
 }
 
 // unknownBehaviours returns the behaviours the node declares that are not

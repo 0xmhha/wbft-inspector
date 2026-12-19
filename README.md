@@ -323,6 +323,7 @@ requirements:
 | `pause_on_resync` | SNET-SYNC-030 |
 | `require_low_s_messages` | WBFT-CRYPTO-014, WBFT-MSG-003, WBFT-SEC-041 |
 | `require_canonical_round_changes` | WBFT-MSG-032, WBFT-ENC-090 |
+| `ignore_local_bad_blocks` | WBFT-HDR-061, WBFT-SEC-081, WBFT-APP-100, WBFT-SM-024 |
 
 A node that declares only behaviours of the list keeps its failures of every
 requirement they do not change.

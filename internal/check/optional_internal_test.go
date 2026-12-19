@@ -72,6 +72,17 @@ func TestPublicOnly(t *testing.T) {
 		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-MSG-032", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-ENC-090", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "require_canonical_round_changes")}, "WBFT-MSG-033", true, false},
+		// ignore_local_bad_blocks skips the bad-block records of local
+		// causes in the proposal check (WBFT-HDR-061), the release of a
+		// prepared block (WBFT-SM-024) and the votes and decision on a bad
+		// block (WBFT-SEC-081, WBFT-APP-100); the record itself is kept
+		// (WBFT-APP-004).
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-HDR-061", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-SM-024", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-SEC-081", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-APP-100", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-APP-004", true, false},
+		{events.NodeInfo{Behaviours: append(defaults, "ignore_local_bad_blocks")}, "WBFT-HDR-060", true, false},
 	}
 	for _, c := range cases {
 		only, changes := publicOnly(&c.node, c.req)
