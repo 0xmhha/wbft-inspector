@@ -318,7 +318,7 @@ requirements:
 | `advance_on_commit_header_failure` | WBFT-SM-049, WBFT-SM-050, WBFT-SM-051 |
 | `disconnect_invalid_signers` | WBFT-NET-044 |
 | `pause_on_resync` | SNET-SYNC-030 |
-| `require_low_s_messages` | WBFT-CRYPTO-014, WBFT-MSG-003 |
+| `require_low_s_messages` | WBFT-CRYPTO-014, WBFT-MSG-003, WBFT-SEC-041 |
 | `require_canonical_round_changes` | WBFT-MSG-032, WBFT-ENC-090 |
 
 A node that declares only behaviours of the list keeps its failures of every

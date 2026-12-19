@@ -590,8 +590,10 @@ var PublicBehaviours = map[string][]string{
 	"pause_on_resync": {"SNET-SYNC-030"},
 	// A received message whose outer signature has a high S is ignored
 	// (prefilter, reason high_s), where WBFT-CRYPTO-014 accepts it and
-	// WBFT-MSG-003 takes its sender from the recovery.
-	"require_low_s_messages": {"WBFT-CRYPTO-014", "WBFT-MSG-003"},
+	// WBFT-MSG-003 takes its sender from the recovery. The equivocation
+	// check of WBFT-SEC-041 recovers the received frames itself and accepts
+	// a high S, so a pair it finds may hold a message the node ignored.
+	"require_low_s_messages": {"WBFT-CRYPTO-014", "WBFT-MSG-003", "WBFT-SEC-041"},
 	// A received ROUND-CHANGE whose re-encoding differs from its bytes is
 	// ignored (prefilter, reason noncanonical), where WBFT-MSG-032 accepts
 	// the other forms of an absent block or justification and WBFT-ENC-090
