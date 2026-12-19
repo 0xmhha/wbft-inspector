@@ -360,8 +360,9 @@ the cache may have evicted it), -043 (a received message that ended in
 key that another copy got accepted for, or that is the node's own message,
 passes), and -044 (the node does not close a peer's stream for a message
 that ended in `IGNORE`, from the `by`, `cause` and `of` of closed `conn`
-records; a close by the node for another reason before the peer's next
-frame is undecided, and a dump without `by` passes). The size
+records; a close by the node with cause `invalid_signatures` before the
+peer's next frame fails, one with cause `other` there is undecided, and a
+dump without `by` passes). The size
 is known from frames whose payload the dump holds and from frames recorded
 without their payload that carry their size. Chapter A-06: WBFT-TIMER-024
 (a retransmitted ROUND-CHANGE goes on the wire only to peers whose recent
