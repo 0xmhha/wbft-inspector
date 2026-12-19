@@ -92,7 +92,8 @@ func chainRuleInputs(t *testing.T, improvements []map[string]string, activations
 // leaves every failure undecided, with an undecided_failure observation.
 // A blsRandao failure is kept when the chain configuration gives the same
 // activation and contradicts the input (INCONSISTENT_INPUT) when it gives
-// another.
+// another, also below the node's activation from a lower one of the
+// configuration, where the content check already applies the BLS reveal.
 func TestChainRulesByHeight(t *testing.T) {
 	chain := func(names ...string) []map[string]string {
 		var out []map[string]string
@@ -136,6 +137,9 @@ func TestChainRulesByHeight(t *testing.T) {
 			[]want{{"header:00000000000000000020:WBFT-HDR-014", verdict.Fail, ""}}, false},
 		{"reveal contradicted by the configuration", nil, map[string]string{"rejectNumberJump": "0", "blsRandao": "12"}, at(30), "WBFT-HDR-014",
 			[]want{{"header:00000000000000000011:WBFT-HDR-014", verdict.Fail, ""}, {"header:00000000000000000020:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput}}, false},
+		{"reveal activation of the configuration below the node's", nil, map[string]string{"rejectNumberJump": "0", "blsRandao": "30"}, at(10), "WBFT-HDR-014",
+			[]want{{"header:00000000000000000005:WBFT-HDR-014", verdict.Fail, ""}, {"header:00000000000000000010:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput},
+				{"header:00000000000000000020:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput}, {"header:00000000000000000035:WBFT-HDR-014", verdict.CannotDecide, verdict.InconsistentInput}}, false},
 		{"reveal without a configuration", nil, map[string]string{"rejectNumberJump": "0", "blsRandao": "3"}, nil, "WBFT-HDR-060",
 			[]want{{"frame:r:2", verdict.CannotDecide, verdict.NotInBuild}}, false},
 	} {

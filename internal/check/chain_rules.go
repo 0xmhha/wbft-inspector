@@ -95,7 +95,7 @@ func chainRuleReason(in *Inputs, h *heights, node *events.NodeInfo, x verdict.In
 		switch {
 		case !ok:
 			r, n = verdict.MissingData, fmt.Sprintf("chain rule %s, active from height %s, changes %s, and the instance has no height", name, from, x.Requirement)
-		case at.Cmp(from) < 0:
+		case at.Cmp(from) < 0 && !configRevealBelow(in, name, x.Requirement, at):
 			continue
 		case name == "blsRandao" && in.Config != nil && in.Config.BLSRandaoAt != nil && in.Config.BLSRandaoAt.Cmp(from) == 0:
 			// The reveal checks already follow the activation of the
@@ -115,6 +115,14 @@ func chainRuleReason(in *Inputs, h *heights, node *events.NodeInfo, x verdict.In
 		}
 	}
 	return reason, note
+}
+
+// configRevealBelow reports whether the reveal content check
+// (WBFT-HDR-014) applied the BLS reveal at height at, below the node's
+// blsRandao activation: it follows the activation of the chain
+// configuration given, so a lower one contradicts the node from there on.
+func configRevealBelow(in *Inputs, name, req string, at *big.Int) bool {
+	return name == "blsRandao" && req == "WBFT-HDR-014" && in.Config != nil && in.Config.BLSRandaoAt != nil && at.Cmp(in.Config.BLSRandaoAt) >= 0
 }
 
 // heights finds the block height an instance concerns, from its key:

@@ -350,7 +350,10 @@ its event, or the sequence of the consensus message of its frame.
 The reveal checks follow a `blsRandao` activation of the chain configuration
 given (`--chain-config`), so a failure of WBFT-HDR-014 or WBFT-HDR-060 stays a
 failure when that configuration has the activation the node declares, and is
-`INCONSISTENT_INPUT` when it has another or none. A chain rule this build does
+`INCONSISTENT_INPUT` when it has another or none. The content check applies
+the BLS reveal from the configuration's activation, so a lower one makes a
+WBFT-HDR-014 failure `INCONSISTENT_INPUT` from there, below the node's
+activation too. A chain rule this build does
 not know leaves every failure of the node undecided, as an unknown behaviour
 does.
 
