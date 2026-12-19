@@ -304,7 +304,7 @@ requirements:
 | `drop_unbound_extra_seals` | WBFT-SM-020, WBFT-SM-063 |
 | `resume_round_proposals` | WBFT-SM-032, WBFT-SM-058 |
 | `refresh_round_certificates` | WBFT-SM-055, WBFT-SM-058, WBFT-SM-059 |
-| `clear_current_extra_seals` | WBFT-SM-024, WBFT-SM-068 |
+| `clear_current_extra_seals` | WBFT-SM-024, WBFT-SM-067, WBFT-SM-068 |
 | `validate_round_proposals` | WBFT-SM-018, WBFT-SM-059 |
 | `cap_initial_round_timeout` | WBFT-TIMER-002, WBFT-TIMER-005, WBFT-TIMER-006, WBFT-TIMER-010, WBFT-TIMER-012, WBFT-SM-089 |
 | `use_future_time_allowance` | WBFT-TIMER-004, WBFT-TIMER-030, WBFT-HDR-063, WBFT-HDR-081, WBFT-PARAM-033, SNET-CFG-015, SNET-SYNC-052 |
@@ -313,12 +313,12 @@ requirements:
 | `preserve_round_deadline` | WBFT-SM-039, WBFT-SM-075, WBFT-SM-089, WBFT-TIMER-012, WBFT-TIMER-023 |
 | `keep_stopped_peers` | WBFT-NET-020, WBFT-NET-027 |
 | `bind_fresh_proposal_author` | WBFT-SM-034, WBFT-SM-037 |
-| `bind_prior_head` | none this build decides |
-| `verify_merged_prev_seals` | none this build decides |
+| `bind_prior_head` | WBFT-SM-067 |
+| `verify_merged_prev_seals` | WBFT-SM-067 |
 | `check_epoch_info_presence` | WBFT-HDR-080, WBFT-HDR-131 |
 | `defer_validator_start` | WBFT-SM-022, WBFT-SM-026, WBFT-SM-050, WBFT-SM-051, WBFT-SM-057, WBFT-SM-089, WBFT-APP-040, WBFT-TIMER-011, WBFT-TIMER-015, WBFT-TIMER-016, WBFT-TIMER-017, WBFT-TIMER-023 |
 | `drop_legacy_inbound` | WBFT-NET-012, WBFT-NET-020, WBFT-NET-023, WBFT-NET-024, WBFT-NET-027, WBFT-MSG-050, WBFT-PARAM-002 |
-| `prev_seal_by_parent_hash` | WBFT-HDR-030, WBFT-APP-003 |
+| `prev_seal_by_parent_hash` | WBFT-HDR-030, WBFT-APP-003, WBFT-SM-067 |
 | `allow_32_byte_vanity` | WBFT-HDR-018 |
 | `advance_on_commit_header_failure` | WBFT-SM-049, WBFT-SM-050, WBFT-SM-051 |
 | `disconnect_invalid_signers` | WBFT-NET-044 |
@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 48 of them have a checker in this version; the other 22
+pinned specification. 49 of them have a checker in this version; the other 21
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -482,6 +482,25 @@ Prepared of the view, and the COMMITs of rows 20 to 22 up to the decision
 step. Each sealer list must be the ascending indices of their sources in
 `V(h)`. A view resumed from the write-ahead log (no `STATE` to Prepared in
 the engine run) is undecided (`MISSING_DATA`), as for WBFT-SM-048.
+
+With the same inputs, WBFT-SM-067 (the node supplies the extra seals of
+`process_extra_seals` for the header of its next proposal, merged into the
+head's seals): one instance per block `h + 1` of the headers that the node
+built (its Coinbase) and proposed (the node accepted its own PRE-PREPARE of
+that hash). Its `PrevPreparedSeal` and `PrevCommittedSeal` sealers are
+compared with the sealers of the node's head `h` (its last `NEW_HEAD` of the
+parent hash) and the extra seals it held for `(h, prior.round)` and the
+head's hash: the valid ones it stored or kept (`EXTRA_SEAL` store or
+ignore) and the votes it had stored for that view when it left sequence `h`
+(the effective seals), one per source as `store_extra` keeps them. The
+stream does not say when the application read them, so any record from the
+node's entry into `h + 1` to its own PRE-PREPARE is a candidate. A sealer of
+the head missing from the proposal fails, and so does a sealer that is
+neither in the head nor among the extra seals held at the PRE-PREPARE; the
+head merged with the seals held at some candidate record passes; anything
+else is undecided (`OBSERVER_SCOPE`: a failed aggregation drops every extra
+seal). An engine run without the node's view of `h` is undecided
+(`MISSING_DATA`).
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -661,7 +680,7 @@ streams do not exercise it.
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
 -084, -088), headers or node RPC
-(WBFT-SM-026, -067), the `MAY`
+(WBFT-SM-026), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
