@@ -150,26 +150,37 @@ func LastEpoch(cfg *params.Config, n uint64) (uint64, error) {
 	return n - (n-anchor)%length, nil
 }
 func (r *Range) Validators(n uint64, cfg *params.Config) ([]string, error) {
+	addrs, _, err := r.ValidatorSet(n, cfg)
+	return addrs, err
+}
+
+// ValidatorSet returns the ordered validator set of block n, its addresses
+// and their BLS public keys, from the epoch header that governs n.
+func (r *Range) ValidatorSet(n uint64, cfg *params.Config) ([]string, [][]byte, error) {
 	index := uint64(0)
 	if n > 0 {
 		var err error
 		index, err = LastEpoch(cfg, n-1)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	h, err := r.Source.Read(index)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	x, err := h.Extra()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if x.Epoch == nil {
-		return nil, fmt.Errorf("governing epoch header %d has no epoch info", index)
+		return nil, nil, fmt.Errorf("governing epoch header %d has no epoch info", index)
 	}
-	return x.Epoch.Addresses()
+	addrs, err := x.Epoch.Addresses()
+	if err != nil {
+		return nil, nil, err
+	}
+	return addrs, x.Epoch.Keys[:len(addrs)], nil
 }
 
 // Proposer is A-04's ordered rotation (validators.CalcProposer). It uses

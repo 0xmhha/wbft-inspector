@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 49 of them have a checker in this version; the other 21
+pinned specification. 50 of them have a checker in this version; the other 20
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -501,6 +501,17 @@ head merged with the seals held at some candidate record passes; anything
 else is undecided (`OBSERVER_SCOPE`: a failed aggregation drops every extra
 seal). An engine run without the node's view of `h` is undecided
 (`MISSING_DATA`).
+
+With the same inputs, WBFT-SM-026 (on entering a view the node takes the
+validator set of its sequence and the proposer `calc_proposer(V(h),
+last_proposer, r, policy)`): one instance per `ROUND_ENTER` of `(h, r)`.
+`last_proposer` is the Coinbase of header `h - 1` (the zero address for
+`h - 1 = 0`) and the policy is the `proposerPolicy` of `config_at(h)`. The
+record's `proposer`, `is_proposer` and `valset_digest` must match; the
+digest is the one wbft writes, `keccak256(rlp([policy, [[address,
+bls_public_key], ...]]))` over `V(h)` in set order. A configuration without
+a proposer policy is `MISSING_DATA`; a node whose last head `h - 1` has
+another hash than the headers' block is `INCONSISTENT_INPUT`.
 
 WBFT-TIMER-042 (the header time of a built block is
 `max(Time(parent) + BP(h), unix_now())`) is decided, with the chain
@@ -679,8 +690,7 @@ streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
 captures (WBFT-SM-035, -037, -040, -044, -053, -054, -059, -062, -064,
--084, -088), headers or node RPC
-(WBFT-SM-026), the `MAY`
+-084, -088), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -004, -008, -011.
 `wbft-inspector catalog list` prints the current state.
