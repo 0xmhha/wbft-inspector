@@ -134,3 +134,36 @@ func TestLateTimeoutBeforeNewHead(t *testing.T) {
 		wantNotExercised(t, decide(t, loadRecs(t, "round-changes.jsonl")), req)
 	})
 }
+
+// TestStaleRetryProcessed observes WBFT-SM-081 on round-changes.jsonl. Its
+// retry timer of gen 2 (round 1, armed at seq 7) was replaced by gen 3
+// when the node entered (4, 2) at seq 16, and its expiry, already queued,
+// was processed at seq 19. A copy adds the expiry of gen 7 (round 3,
+// cancelled at seq 55 when the node accepted the PRE-PREPARE of (4, 3))
+// in step 35, after the decision.
+func TestStaleRetryProcessed(t *testing.T) {
+	const req = "WBFT-SM-081"
+	t.Run("an expiry of a replaced retry timer", func(t *testing.T) {
+		recs := loadRecs(t, "round-changes.jsonl")
+		wantObserved(t, decide(t, recs), req, 1)
+		if msgs := observedMessages(t, loadRecs(t, "round-changes.jsonl"), req); len(msgs) != 1 || !strings.Contains(msgs[0], "retry timer gen 2 of round 1 (replaced by gen 3)") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	cancelled := func(t *testing.T, g string) []rec {
+		r := loadRecs(t, "round-changes.jsonl")
+		at := r[index(t, r, "89")]
+		return insertAfter(t, r, "89", "19", rec{"gen": json.Number(g), "view": map[string]any{"seq": "4", "round": "3"},
+			"step": json.Number("35"), "stale": false, "t_mono_ns": at["t_mono_ns"], "t_wall": at["t_wall"]})
+	}
+	t.Run("an expiry of a cancelled retry timer", func(t *testing.T) {
+		wantObserved(t, decide(t, cancelled(t, "7")), req, 2)
+		msgs := observedMessages(t, cancelled(t, "7"), req)
+		if len(msgs) != 2 || !strings.Contains(strings.Join(msgs, "\n"), "retry timer gen 7 of round 3 (cancelled)") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("an expiry of a retry timer the run did not arm", func(t *testing.T) {
+		wantObserved(t, decide(t, cancelled(t, "99")), req, 1)
+	})
+}

@@ -20,6 +20,7 @@ func init() {
 	ev := []check.Kind{check.Events}
 	check.Register(ownVoteExtra{check.Base{ID: "sm.own_vote_extra", Reqs: []string{"WBFT-SM-078"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(lateTimeoutCatchUp{check.Base{ID: "sm.late_timeout_catchup", Reqs: []string{"WBFT-SM-080"}, Kinds: ev, ReadsLogs: true}})
+	check.Register(staleRetry{check.Base{ID: "sm.stale_retry", Reqs: []string{"WBFT-SM-081"}, Kinds: ev, ReadsLogs: true}})
 }
 
 // observed returns the PASS instance of an allowed behaviour seen at e.
@@ -101,6 +102,61 @@ func (c lateTimeoutCatchUp) Run(_ context.Context, in *check.Inputs, out check.E
 		case announced:
 			out.Emit(observed(req, e, fmt.Sprintf("the round timer of %s expired after head %s was announced and before the node processed it; the node stayed in sequence %s (case 2 of A-05 section 14.2)",
 				e.View, head.Str("number"), e.View.Seq), head))
+		}
+	})
+	return nil
+}
+
+// staleRetry observes WBFT-SM-081: a RetryTimeout queued before the retry
+// timer was stopped may be processed after the node entered a new round or
+// accepted a PRE-PREPARE. One instance per retry-timer expiry processed in
+// a step while the retry timer it belongs to (armed in the same run and
+// engine run) was no longer the live one: cancelled, or replaced by a
+// later arm. What the node does on it (a ROUND-CHANGE when the retry's
+// round is not below the current one, and the re-armed retry timer) is
+// decided by WBFT-SM-077, WBFT-TIMER-021 and WBFT-TIMER-022.
+type staleRetry struct{ check.Base }
+
+func (c staleRetry) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	const req = "WBFT-SM-081"
+	type key struct {
+		r      *events.Run
+		engine int64
+		gen    int64
+	}
+	arms := map[key]*events.Event{}
+	cancelled := map[key]*events.Event{}
+	check.Walk(in, func(r *events.Run, i int, st *events.State) {
+		e := r.Events[i]
+		if e.Str("timer") != events.TimerRetry {
+			return
+		}
+		engine, _ := e.Int("engine_run")
+		k := key{r, engine, gen(e)}
+		switch e.Kind {
+		case "TIMER_ARM":
+			arms[k] = e
+		case "TIMER_CANCEL":
+			cancelled[k] = e
+		case "TIMER_FIRE":
+			arm := arms[k]
+			tm := st.Armed[events.TimerRetry]
+			if arm == nil || e.Step == nil || (tm != nil && tm.Gen == k.gen && tm.EngineRun == engine) {
+				return // an arm the run does not show, or the live timer
+			}
+			how := "replaced by a later arm"
+			switch {
+			case cancelled[k] != nil:
+				how = "cancelled"
+			case tm != nil:
+				how = fmt.Sprintf("replaced by gen %d", tm.Gen)
+			}
+			cur := "an unknown view"
+			if st.View != nil {
+				cur = st.View.String()
+			}
+			out.Emit(observed(req, e, fmt.Sprintf("the expiry of the retry timer gen %d of round %s (%s) was processed in %s",
+				k.gen, arm.Str("target_round"), how, cur), arm, cancelled[k]))
 		}
 	})
 	return nil
