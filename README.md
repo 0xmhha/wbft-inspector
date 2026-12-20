@@ -384,8 +384,8 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 67 of them have a checker in this version: 65 decide
-them, and 2 observe an allowed behaviour (below). The other 3 are in the
+pinned specification. 68 of them have a checker in this version: 65 decide
+them, and 3 observe an allowed behaviour (below). The other 2 are in the
 catalog with the checker planned for them and are reported `NOT_RUN`.
 
 | Chapter | Implemented (decided from event streams) |
@@ -402,7 +402,7 @@ so their `PASS` counts occurrences; it is not a conformance verdict.
 
 | Chapter | Observed (allowed behaviour) |
 |---|---|
-| A-05 | WBFT-SM-078 (own PREPARE or COMMIT processed as an extra seal), -080 (round timeout processed before a pending NewHead) |
+| A-05 | WBFT-SM-078 (own PREPARE or COMMIT processed as an extra seal), -080 (round timeout processed before a pending NewHead), -081 (retry timeout processed after its timer was stopped) |
 
 WBFT-SM-078 is observed for each outcome of an own PREPARE or COMMIT
 (`MSG_OUTCOME` via `self`) of check `EXTRA_SEAL`: the node had reached
@@ -419,6 +419,12 @@ core processes the head), so the node stayed in the decided sequence
 `(head + 1, 0)` by branch `CATCH_UP` with cause `timeout` and a requested
 round above 0 (case 3). A wbft node cannot show case 3: its core takes a new
 head only from the NewHead input.
+
+WBFT-SM-081 is observed for each retry-timer expiry processed in a step
+while the timer it belongs to (armed in the same run and engine run) was no
+longer the live one: cancelled when the node entered a round or accepted a
+PRE-PREPARE, or replaced by a later arm. What the node does on it is
+decided by WBFT-SM-077, WBFT-TIMER-021 and WBFT-TIMER-022.
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -900,8 +906,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the `MAY`
-rules that give observations rather than verdicts (WBFT-SM-081, -082,
--091).
+rules that give observations rather than verdicts (WBFT-SM-082, -091).
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded
