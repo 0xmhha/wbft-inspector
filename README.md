@@ -384,14 +384,14 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 64 of them have a checker in this version; the other 6
+pinned specification. 65 of them have a checker in this version; the other 5
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
 | Chapter | Implemented (decided from event streams) |
 |---|---|
 | A-05 | WBFT-SM-011, -012, -013 (relay after OK, no relay after ERR), -014 (self-delivery), -020 (disposition after `check_message`), -030 (round timer on entering a view), -039 (PRE-PREPARE acceptance order), -043 (Prepared on PREPARE quorum), -046 (decide on COMMIT quorum), -048 (exactly `Q` seals in each seal list of a decision), -049 (ROUND-CHANGE for round + 1 after a failed finalize), -050 (timer not stopped after the decision), -057 (F+1 rule), -077 (retry timeout), -089 (cause of an own ROUND-CHANGE) |
-| A-06 | WBFT-TIMER-002, -005, -006, -007, -008 (round timeout per `config_at`, with the clamp to `MAX_INT64` ns), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -030 (future PRE-PREPARE deferral), -004 (`AFBT` from the base configuration only), -031 (processing of the deferred PRE-PREPARE when its timer expires), -032 (one deferred PRE-PREPARE), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
+| A-06 | WBFT-TIMER-001 (timers on the monotonic clock across a wall-clock jump), -002, -005, -006, -007, -008 (round timeout per `config_at`, with the clamp to `MAX_INT64` ns), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -030 (future PRE-PREPARE deferral), -004 (`AFBT` from the base configuration only), -031 (processing of the deferred PRE-PREPARE when its timer expires), -032 (one deferred PRE-PREPARE), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -430,6 +430,21 @@ acceptance nor a relay of that PRE-PREPARE in its step; with the proposal's
 time from an accepted PRE-PREPARE of it, a deferral of a proposal that is
 not in the future fails, and the timer must last `Time * 10^9` minus the
 step's time, less up to the scheduling bound and the millisecond truncation.
+
+WBFT-TIMER-001 (every timer runs on the monotonic clock; a wait computed
+from the wall clock is not recomputed when the wall clock changes) is
+decided for each round, retry or future timer that expires live while the
+node's wall clock moved: within a run, `t_wall - t_mono_ns` changes only
+when the wall clock is set, and the change from the arm to the expiry must
+exceed the scheduling bound plus the margin. The instance passes when the
+monotonic time from the arm to the expiry matches `duration_ms` as for the
+duration checkers. It fails when it does not and the wall-clock time shows a
+timer on the wall clock: after a wall clock set back, an expiry late on the
+monotonic clock whose wall-clock time matches `duration_ms`; after one set
+forward, an expiry early on the monotonic clock once the wall-clock time
+had reached `duration_ms`. Otherwise it is undecided
+(`CLOCK_UNCERTAINTY`). The simulator's clocks have a fixed skew, so its
+streams leave the requirement not exercised.
 
 WBFT-TIMER-008 (in the uncapped branch, a timeout whose `2^r × base` is
 NaN, infinite or above `2^63` in binary64 is clamped to `MAX_INT64` ns) is
@@ -859,7 +874,7 @@ streams do not exercise it.
 
 Not implemented yet: the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
--082, -091), and WBFT-TIMER-001.
+-082, -091).
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded
