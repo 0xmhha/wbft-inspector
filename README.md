@@ -384,9 +384,8 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 69 of them have a checker in this version: 65 decide
-them, and 4 observe an allowed behaviour (below). The other 1 is in the
-catalog with the checker planned for it and is reported `NOT_RUN`.
+pinned specification. All 70 have a checker in this version: 65 decide
+them, and 5 observe an allowed behaviour (below).
 
 | Chapter | Implemented (decided from event streams) |
 |---|---|
@@ -402,7 +401,7 @@ so their `PASS` counts occurrences; it is not a conformance verdict.
 
 | Chapter | Observed (allowed behaviour) |
 |---|---|
-| A-05 | WBFT-SM-078 (own PREPARE or COMMIT processed as an extra seal), -080 (round timeout processed before a pending NewHead), -081 (retry timeout processed after its timer was stopped), -082 (two round-0 PRE-PREPAREs for one view) |
+| A-05 | WBFT-SM-078 (own PREPARE or COMMIT processed as an extra seal), -080 (round timeout processed before a pending NewHead), -081 (retry timeout processed after its timer was stopped), -082 (two round-0 PRE-PREPAREs for one view), -091 (ROUND-CHANGE `(h, r + 1)` after deciding `(h, r)`) |
 
 WBFT-SM-078 is observed for each outcome of an own PREPARE or COMMIT
 (`MSG_OUTCOME` via `self`) of check `EXTRA_SEAL`: the node had reached
@@ -432,6 +431,16 @@ PRE-PREPAREs of that view in the same engine run. A wbft node with the
 public default `one_round0_proposal` sends one. A receiver that sees both
 reports them as equivocation evidence (WBFT-SEC-041); WBFT-SM-083 bounds
 only PREPAREs and COMMITs.
+
+WBFT-SM-091 (observers must not count it as a fault) is observed once per
+decision (`FINALIZE_HANDOVER` of `(h, r)`) after which, in the same engine
+run, the node sent its own ROUND-CHANGE of `(h, r + 1)`; such a message
+precedes the processing of the NewHead of `h`, which moves the node to a
+later sequence. The message gives the time from the hand-over to the
+ROUND-CHANGE, `round_timeout(r)` with the chain configuration, and when the
+head had been announced: the rule's measure of block import time against
+`round_timeout(r)`. The cause of the ROUND-CHANGE is decided by
+WBFT-SM-089.
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -912,8 +921,6 @@ that round comes by `timeout` or `f_plus_one`, or when the height ends with
 another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
-Not implemented yet: the `MAY`
-rule that gives observations rather than verdicts, WBFT-SM-091.
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded

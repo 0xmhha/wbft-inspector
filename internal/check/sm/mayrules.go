@@ -3,6 +3,7 @@ package sm
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/0xmhha/wbft-inspector/internal/check"
 	"github.com/0xmhha/wbft-inspector/internal/events"
@@ -22,6 +23,7 @@ func init() {
 	check.Register(lateTimeoutCatchUp{check.Base{ID: "sm.late_timeout_catchup", Reqs: []string{"WBFT-SM-080"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(staleRetry{check.Base{ID: "sm.stale_retry", Reqs: []string{"WBFT-SM-081"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(doublePreprepareR0{check.Base{ID: "sm.double_preprepare_r0", Reqs: []string{"WBFT-SM-082"}, Kinds: ev, ReadsLogs: true}})
+	check.Register(postDecisionRC{check.Base{ID: "sm.post_decision_rc", Reqs: []string{"WBFT-SM-091"}, Kinds: ev, ReadsLogs: true}})
 }
 
 // observed returns the PASS instance of an allowed behaviour seen at e.
@@ -216,6 +218,83 @@ func (c doublePreprepareR0) Run(_ context.Context, in *check.Inputs, out check.E
 		}
 	})
 	return nil
+}
+
+// postDecisionRC observes WBFT-SM-091: an honest node may send ROUND-CHANGE
+// (h, r + 1) after it decided (h, r) and before it processes the NewHead of
+// h; observers must not count it as a fault. Its frequency measures the
+// block import time against round_timeout(r), or other validators' earlier
+// timeouts through the F+1 rule.
+//
+// One instance per decision (FINALIZE_HANDOVER of (h, r)) after which, in
+// the same run and engine run, the node sent an own ROUND-CHANGE (SEND
+// cause broadcast or retry) of (h, r + 1): the first such one. Every such
+// ROUND-CHANGE precedes the processing of the NewHead of h, which moves the
+// node to a later sequence. The message gives the time from the hand-over
+// to the ROUND-CHANGE, round_timeout(r) when the chain configuration is
+// given, and whether the head had already been announced (NEW_HEAD); the
+// cause of the ROUND-CHANGE is decided by WBFT-SM-089, and the round timer
+// that keeps running after the decision by WBFT-SM-050.
+type postDecisionRC struct{ check.Base }
+
+func (c postDecisionRC) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	const req = "WBFT-SM-091"
+	type decision struct {
+		e    *events.Event
+		view *events.View
+		head *events.Event // NEW_HEAD of h after the hand-over
+		seen bool          // instance emitted
+	}
+	last := map[*events.Run]*decision{}
+	check.Walk(in, func(r *events.Run, i int, st *events.State) {
+		e := r.Events[i]
+		d := last[r]
+		switch {
+		case e.Kind == "ENGINE_START":
+			delete(last, r)
+		case e.Kind == "FINALIZE_HANDOVER":
+			v := &events.View{Seq: e.Str("number"), Round: e.Str("round")}
+			if v.SeqBig() != nil && v.RoundBig() != nil {
+				last[r] = &decision{e: e, view: v}
+			}
+		case e.Kind == "NEW_HEAD" && d != nil && check.Cmp(e.Str("number"), d.view.Seq) == 0:
+			d.head = e
+		case d != nil && !d.seen && e.IsSend(events.CodeRoundChange, "broadcast", "retry"):
+			v := e.View
+			if v == nil {
+				v = st.View
+			}
+			if v == nil || !v.Equal(&events.View{Seq: d.view.Seq, Round: check.Plus(d.view.Round, 1)}) {
+				return
+			}
+			d.seen = true
+			msg := fmt.Sprintf("the node sent its ROUND-CHANGE of %s %d ms after it handed over the block of %s and before it processed the NewHead of %s",
+				v, elapsedMs(r, d.e, e), d.view, d.view.Seq)
+			if ns, _, ok := in.RoundTimeout(d.view); ok {
+				msg += fmt.Sprintf("; round_timeout(%s) is %d ms", d.view.Round, check.DurationMs(ns))
+			}
+			if d.head != nil {
+				msg += fmt.Sprintf("; head %s was announced %d ms after the hand-over", d.view.Seq, elapsedMs(r, d.e, d.head))
+			}
+			out.Emit(observed(req, e, msg, d.e, d.head))
+		}
+	})
+	return nil
+}
+
+// elapsedMs is the time from record a to record b of run r in
+// milliseconds: on the monotonic clock in an event stream, on the wall
+// clock in a log run.
+func elapsedMs(r *events.Run, a, b *events.Event) int64 {
+	if !r.FromLog {
+		return (b.TMono - a.TMono) / 1_000_000
+	}
+	ta, err1 := time.Parse(time.RFC3339Nano, a.TWall)
+	tb, err2 := time.Parse(time.RFC3339Nano, b.TWall)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	return tb.Sub(ta).Milliseconds()
 }
 
 func gen(e *events.Event) int64 { g, _ := e.Int("gen"); return g }

@@ -51,8 +51,12 @@ func TestCheckReport(t *testing.T) {
 	if x := byID["WBFT-TIMER-005"]; x.Verdict != "PASS" || x.Coverage.Instances == 0 {
 		t.Errorf("WBFT-TIMER-005: %+v", x)
 	}
-	if x := byID["WBFT-SM-091"]; x.Verdict != "NOT_RUN" {
-		t.Errorf("a requirement without a checker: %+v", x)
+	// Every catalog row has a checker in this build. A known requirement
+	// without a catalog row is NOT_RUN (TestKnownRequirementWithoutCheckerIsNotUnknown).
+	for _, x := range r.Results {
+		if x.Verdict == "NOT_RUN" {
+			t.Errorf("a catalog row without a checker: %+v", x)
+		}
 	}
 	if x := byID["WBFT-SM-003"]; x.Verdict != "CANNOT_DECIDE" || x.Reason == nil || x.Reason.Code != "MISSING_DATA" {
 		t.Errorf("a checker without its header input: %+v", x)
