@@ -37,13 +37,15 @@ func eventLines(t *testing.T, path string) []map[string]any {
 	return out
 }
 
-// loadEvents writes records with consecutive seq numbers and loads them
-// as an event stream.
+// loadEvents writes records with consecutive seq numbers in each run and
+// loads them as an event stream.
 func loadEvents(t *testing.T, recs []map[string]any) *events.Set {
 	t.Helper()
 	var buf bytes.Buffer
-	for i, r := range recs {
-		r["seq"] = json.Number(strconv.Itoa(i))
+	next := map[any]int{}
+	for _, r := range recs {
+		r["seq"] = json.Number(strconv.Itoa(next[r["run"]]))
+		next[r["run"]]++
 		b, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
