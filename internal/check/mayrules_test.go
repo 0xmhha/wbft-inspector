@@ -167,3 +167,30 @@ func TestStaleRetryProcessed(t *testing.T) {
 		wantObserved(t, decide(t, cancelled(t, "99")), req, 1)
 	})
 }
+
+// TestTwoRoundZeroProposals observes WBFT-SM-082 on copies of the honest
+// normal run of node 0x24667eec, the proposer of (4, 0): it broadcast its
+// PRE-PREPARE of (4, 0) once (seq 169, step 38). A copy adds a second
+// broadcast PRE-PREPARE of (4, 0) with other bytes in the same step.
+func TestTwoRoundZeroProposals(t *testing.T) {
+	const req = "WBFT-SM-082"
+	second := func(t *testing.T, sha string) []rec {
+		r := simRecs(t)
+		return insertAfter(t, r, "169", "169", rec{"payload_sha256": sha,
+			"dedup_key": "0x00000000000000000000000000000000000000000000000000000000000000aa"})
+	}
+	const other = "0x00000000000000000000000000000000000000000000000000000000000000bb"
+	t.Run("two proposals for (4, 0)", func(t *testing.T) {
+		wantObserved(t, decide(t, second(t, other)), req, 1)
+		if msgs := observedMessages(t, second(t, other), req); len(msgs) != 1 || !strings.Contains(msgs[0], "a second PRE-PREPARE of (4, 0)") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("the same proposal sent again is not an instance", func(t *testing.T) {
+		r := simRecs(t)
+		wantNotExercised(t, decide(t, second(t, r[index(t, r, "169")]["payload_sha256"].(string))), req)
+	})
+	t.Run("the honest stream has no instance", func(t *testing.T) {
+		wantNotExercised(t, decide(t, simRecs(t)), req)
+	})
+}

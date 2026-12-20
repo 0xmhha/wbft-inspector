@@ -21,6 +21,7 @@ func init() {
 	check.Register(ownVoteExtra{check.Base{ID: "sm.own_vote_extra", Reqs: []string{"WBFT-SM-078"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(lateTimeoutCatchUp{check.Base{ID: "sm.late_timeout_catchup", Reqs: []string{"WBFT-SM-080"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(staleRetry{check.Base{ID: "sm.stale_retry", Reqs: []string{"WBFT-SM-081"}, Kinds: ev, ReadsLogs: true}})
+	check.Register(doublePreprepareR0{check.Base{ID: "sm.double_preprepare_r0", Reqs: []string{"WBFT-SM-082"}, Kinds: ev, ReadsLogs: true}})
 }
 
 // observed returns the PASS instance of an allowed behaviour seen at e.
@@ -157,6 +158,61 @@ func (c staleRetry) Run(_ context.Context, in *check.Inputs, out check.Emitter) 
 			}
 			out.Emit(observed(req, e, fmt.Sprintf("the expiry of the retry timer gen %d of round %s (%s) was processed in %s",
 				k.gen, arm.Str("target_round"), how, cur), arm, cancelled[k]))
+		}
+	})
+	return nil
+}
+
+// doublePreprepareR0 observes WBFT-SM-082: a proposer still in
+// AcceptRequest that processes two requests for the current sequence in
+// round 0 may send two PRE-PREPAREs with different proposals for the same
+// view. One instance per own PRE-PREPARE (SEND cause broadcast) of a round-0
+// view whose bytes (payload_sha256) differ from those of the node's
+// earlier PRE-PREPAREs of that view in the same run and engine run. The
+// public default one_round0_proposal of a wbft node sends one. Receivers
+// accept the first that arrives, and one that sees both reports them as
+// equivocation evidence (WBFT-SEC-041); WBFT-SM-083 bounds only PREPAREs
+// and COMMITs.
+type doublePreprepareR0 struct{ check.Base }
+
+func (c doublePreprepareR0) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	const req = "WBFT-SM-082"
+	type key struct {
+		r      *events.Run
+		engine int64
+		view   string
+	}
+	sent := map[key]map[string]*events.Event{} // payload_sha256 -> first send
+	check.Walk(in, func(r *events.Run, i int, st *events.State) {
+		e := r.Events[i]
+		if !e.IsSend(events.CodePreprepare, "broadcast") || e.Str("payload_sha256") == "" {
+			return
+		}
+		v := e.View
+		if v == nil {
+			v = st.View
+		}
+		if v == nil || v.RoundBig() == nil || v.RoundBig().Sign() != 0 {
+			return
+		}
+		engine, _ := e.Int("engine_run")
+		k := key{r, engine, v.String()}
+		if sent[k] == nil {
+			sent[k] = map[string]*events.Event{}
+		}
+		sha := e.Str("payload_sha256")
+		if sent[k][sha] != nil {
+			return
+		}
+		var first *events.Event
+		for _, x := range sent[k] {
+			if first == nil || x.Seq < first.Seq {
+				first = x
+			}
+		}
+		sent[k][sha] = e
+		if first != nil {
+			out.Emit(observed(req, e, fmt.Sprintf("the node sent a second PRE-PREPARE of %s with other bytes (%d proposals in the view)", v, len(sent[k])), first))
 		}
 	})
 	return nil
