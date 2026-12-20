@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 62 of them have a checker in this version; the other 8
+pinned specification. 63 of them have a checker in this version; the other 7
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -723,6 +723,19 @@ COMMIT's `SEND` must be in a step with the node's `STATE` to `Prepared`, and
 carry that view and the digest of the view's last `PREPREPARE_ACCEPT` in the
 engine run (without one, a view resumed from the write-ahead log, it is
 undecided, `MISSING_DATA`). It is at best partly decided too.
+With the event stream of the same run, WBFT-SM-064 (a message classified
+`EXTRA_SEAL` with a target block: a PREPARE or COMMIT whose digest is not the
+target's, or whose seal does not verify, is rejected, otherwise stored; any
+other code is rejected): one instance per outcome of rows 9 to 12. The
+inspector selects the target as WBFT-SM-063 says (in `AcceptRequest` the
+proposal the node last accepted in an earlier sequence, else the one it
+accepted for its current view); a different target in the node's
+`EXTRA_SEAL` record is undecided (`INCONSISTENT_INPUT`). Another code must be
+rejected (row 12), a digest other than the target's must be rejected (row
+9); a digest of the target kept (rows 10, 11) passes, with a second
+instance for its seal that is always `OBSERVER_SCOPE`, and one rejected
+(row 9, the node found the seal invalid) is `OBSERVER_SCOPE`: the BLS
+signature is not verified. It is at best partly decided.
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -834,8 +847,7 @@ that round comes by `timeout` or `f_plus_one`, or when the height ends with
 another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
-Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-064), the `MAY`
+Not implemented yet: the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
