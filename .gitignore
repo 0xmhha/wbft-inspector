@@ -2,3 +2,7 @@
 /bin/
 *.test
 *.out
+
+# Python bytecode caches
+__pycache__/
+*.pyc
