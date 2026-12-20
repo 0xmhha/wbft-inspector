@@ -11,6 +11,8 @@ round 1, with a justification of three ROUND-CHANGEs.
 - `frames/`: the R-01 frame dump of node `0x6ec929ec…` for height 5,
   written by `wbft-journal export --format r01 --from 5 --to 5` (wbft
   `d53aa88`) from the node's journal of the run, unchanged.
+- `events-sim-1-6ec929ec-1.jsonl`: the event stream of node `0x6ec929ec…`
+  (one run, heights 1 to 9), unchanged.
 - `chain-config.json`: the chain configuration the end-to-end test gives
   the inspector for the scenario.
 
