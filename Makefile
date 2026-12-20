@@ -2,7 +2,7 @@
 # WBFT_SPEC_DIR names a checkout of github.com/0xmhha/wbft-spec at the
 # commit of spec.lock.
 
-.PHONY: all build test lint deps e2e vectors catalog-check
+.PHONY: all build test lint deps e2e e2e-without-node-options e2e-node-options vectors catalog-check
 
 all: build test lint
 
@@ -24,8 +24,24 @@ deps:
 # End-to-end: the wbft simulator (pinned in test/e2e/go.mod) writes event
 # streams and the inspector checks them; with WBFT_SPEC_DIR also every
 # public vector against the wbft adapter. Needs cgo.
-e2e:
-	cd test/e2e && WBFT_SPEC_DIR=$(WBFT_SPEC_DIR) go test -count=1 -timeout 30m -v ./...
+#
+# The bundle run once per wbft node option (the test E2E_NODE_OPTIONS) takes
+# about as long as all the other tests together, so CI runs the two parts in
+# separate jobs: e2e-node-options runs only that test and
+# e2e-without-node-options every other one. Together they run each test
+# once, as e2e does.
+E2E_NODE_OPTIONS = TestSimulatorEventsWithNodeOptions
+
+e2e: e2e-without-node-options e2e-node-options
+
+e2e-without-node-options:
+	cd test/e2e && WBFT_SPEC_DIR=$(WBFT_SPEC_DIR) go test -count=1 -timeout 30m -v -skip '^$(E2E_NODE_OPTIONS)$$' ./...
+
+# The first command fails when no test has the name, so that a renamed test
+# cannot leave this part without a test (e2e-without-node-options then runs it).
+e2e-node-options:
+	cd test/e2e && go test -list '^$(E2E_NODE_OPTIONS)$$' . | grep -x '$(E2E_NODE_OPTIONS)'
+	cd test/e2e && go test -count=1 -timeout 30m -v -run '^$(E2E_NODE_OPTIONS)$$' ./...
 
 # The inspector's own model against the vectors of the handlers it
 # implements (round_timeout, config_at, quorum, proposer, is_justified,
