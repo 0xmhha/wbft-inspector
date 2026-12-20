@@ -51,7 +51,7 @@ func TestCheckReport(t *testing.T) {
 	if x := byID["WBFT-TIMER-005"]; x.Verdict != "PASS" || x.Coverage.Instances == 0 {
 		t.Errorf("WBFT-TIMER-005: %+v", x)
 	}
-	if x := byID["WBFT-SM-082"]; x.Verdict != "NOT_RUN" {
+	if x := byID["WBFT-SM-091"]; x.Verdict != "NOT_RUN" {
 		t.Errorf("a requirement without a checker: %+v", x)
 	}
 	if x := byID["WBFT-SM-003"]; x.Verdict != "CANNOT_DECIDE" || x.Reason == nil || x.Reason.Code != "MISSING_DATA" {
