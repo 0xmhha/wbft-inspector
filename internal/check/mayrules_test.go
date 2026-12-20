@@ -194,3 +194,61 @@ func TestTwoRoundZeroProposals(t *testing.T) {
 		wantNotExercised(t, decide(t, simRecs(t)), req)
 	})
 }
+
+// TestRoundChangeAfterDecision observes WBFT-SM-091 on copies of
+// round-changes.jsonl. The node handed over the block of (4, 3) in step 33
+// (seq 84), its application announced head 4 at seq 94, and the core
+// processed it in step 36. The copies add a step 35 in which the round
+// timer of (4, 3) expires, the node enters (4, 4) and broadcasts its
+// ROUND-CHANGE.
+func TestRoundChangeAfterDecision(t *testing.T) {
+	const req = "WBFT-SM-091"
+	timeout := func(t *testing.T, after, round string) []rec {
+		r := loadRecs(t, "round-changes.jsonl")
+		at := r[index(t, r, after)]
+		when := rec{"step": json.Number("35"), "t_mono_ns": at["t_mono_ns"], "t_wall": at["t_wall"]}
+		with := func(x rec) rec {
+			for k, v := range when {
+				x[k] = v
+			}
+			return x
+		}
+		copyOf := func(seq string, change rec) rec {
+			x := rec{}
+			for k, v := range r[index(t, r, seq)] {
+				x[k] = v
+			}
+			for k, v := range change {
+				x[k] = v
+			}
+			return with(x)
+		}
+		add := []rec{
+			copyOf("12", rec{"gen": json.Number("12"), "view": map[string]any{"seq": "4", "round": "3"}}),
+			copyOf("13", rec{"view": map[string]any{"seq": "4", "round": round}, "requested_round": round}),
+			copyOf("40", rec{"dedup_key": "0x00000000000000000000000000000000000000000000000000000000000000cc"}),
+		}
+		i := index(t, r, after) + 1
+		return append(r[:i:i], append(add, r[i:]...)...)
+	}
+	t.Run("before the head is announced", func(t *testing.T) {
+		wantObserved(t, decide(t, timeout(t, "89", "4")), req, 1)
+		msgs := observedMessages(t, timeout(t, "89", "4"), req)
+		if len(msgs) != 1 || !strings.Contains(msgs[0], "ROUND-CHANGE of (4, 4) 0 ms after it handed over the block of (4, 3)") ||
+			!strings.Contains(msgs[0], "round_timeout(3) is 16000 ms") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("after the head is announced, before the node processed it", func(t *testing.T) {
+		msgs := observedMessages(t, timeout(t, "94", "4"), req)
+		if len(msgs) != 1 || !strings.Contains(msgs[0], "10 ms after") || !strings.Contains(msgs[0], "head 4 was announced") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("a ROUND-CHANGE for another round is not an instance", func(t *testing.T) {
+		wantNotExercised(t, decide(t, timeout(t, "89", "5")), req)
+	})
+	t.Run("the honest stream has no instance", func(t *testing.T) {
+		wantNotExercised(t, decide(t, loadRecs(t, "round-changes.jsonl")), req)
+	})
+}
