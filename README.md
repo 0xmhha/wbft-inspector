@@ -384,14 +384,32 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 65 of them have a checker in this version; the other 5
-are in the catalog with the checker planned for them and are reported
-`NOT_RUN`.
+pinned specification. 66 of them have a checker in this version: 65 decide
+them, and 1 observes an allowed behaviour (below). The other 4 are in the
+catalog with the checker planned for them and are reported `NOT_RUN`.
 
 | Chapter | Implemented (decided from event streams) |
 |---|---|
 | A-05 | WBFT-SM-011, -012, -013 (relay after OK, no relay after ERR), -014 (self-delivery), -020 (disposition after `check_message`), -030 (round timer on entering a view), -039 (PRE-PREPARE acceptance order), -043 (Prepared on PREPARE quorum), -046 (decide on COMMIT quorum), -048 (exactly `Q` seals in each seal list of a decision), -049 (ROUND-CHANGE for round + 1 after a failed finalize), -050 (timer not stopped after the decision), -057 (F+1 rule), -077 (retry timeout), -089 (cause of an own ROUND-CHANGE) |
 | A-06 | WBFT-TIMER-001 (timers on the monotonic clock across a wall-clock jump), -002, -005, -006, -007, -008 (round timeout per `config_at`, with the clamp to `MAX_INT64` ns), -003, -020 (retry timer `RT(h)`), -010, -012 (arming on view entry and acceptance), -013, -033 (cancellation on arming), -030 (future PRE-PREPARE deferral), -004 (`AFBT` from the base configuration only), -031 (processing of the deferred PRE-PREPARE when its timer expires), -032 (one deferred PRE-PREPARE), -014 (stale expiry), -015, -017 (expiry actions), -016 (not cancelled on COMMIT quorum), -018 (engine stop), -021, -022 (retry expiry), -023 (retry not cancelled on quorum), -040 (build wait until `Time(h - 1) + BP(h)` in round 0), -041 (no build wait for round >= 1), -043 (no round-0 PRE-PREPARE before `Time(h - 1) + BP(h)`) |
+
+The `MAY` rules that allow a behaviour rather than require one have no
+failure of their own: what the behaviour leads to is decided by the checkers
+of the rules it touches. Their checkers observe it. Each occurrence is a
+`PASS` instance whose message says that the behaviour is allowed and not a
+defect, and without one the requirement is `NOT_EXERCISED`. They never fail,
+so their `PASS` counts occurrences; it is not a conformance verdict.
+
+| Chapter | Observed (allowed behaviour) |
+|---|---|
+| A-05 | WBFT-SM-078 (own PREPARE or COMMIT processed as an extra seal) |
+
+WBFT-SM-078 is observed for each outcome of an own PREPARE or COMMIT
+(`MSG_OUTCOME` via `self`) of check `EXTRA_SEAL`: the node had reached
+`Prepared` (`Committed`) on other validators' votes before its own vote was
+delivered to itself, so its own seal is missing from the seal list it
+builds. WBFT-SM-047 and WBFT-SM-048 decide those seal lists from the votes
+the node stored, so they do not require the node's own index.
 
 WBFT-SM-048 is decided from the node's `FINALIZE_HANDOVER` records, whose
 sealer lists come from the header the node handed to the application: each
@@ -873,8 +891,8 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the `MAY`
-rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
--082, -091).
+rules that give observations rather than verdicts (WBFT-SM-080, -081, -082,
+-091).
 `wbft-inspector catalog list` prints the current state.
 
 Some checkers cannot see everything from an event stream: a relay is recorded
