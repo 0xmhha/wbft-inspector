@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 57 of them have a checker in this version; the other 13
+pinned specification. 58 of them have a checker in this version; the other 12
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -668,6 +668,15 @@ without one. A check the inspector cannot compute leaves the message
 undecided. With the event stream of the run, a rejection of a directly
 received message whose step records a `STATE`, a `ROUND_ENTER`, a
 round-timer arm or a PREPARE the node sent fails.
+WBFT-SM-054 (a processed ROUND-CHANGE with a prepared round, a prepared
+block and a non-empty justification is rejected without being stored when
+the block's number is not the sequence, and every other one is stored) is
+decided from the same frames for each received ROUND-CHANGE the node
+processed (rows 23 to 28): it passes when the node rejected (row 23)
+exactly the messages the rule rejects (a block of another number, or a hash
+other than the prepared digest) and stored (rows 24 to 28) the others, and
+fails otherwise. The signer is not used, so a message of a chain-bound
+signing domain is judged too.
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -780,7 +789,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -040, -044, -054, -059, -064), the `MAY`
+captures (WBFT-SM-035, -040, -044, -059, -064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
