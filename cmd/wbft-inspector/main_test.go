@@ -350,7 +350,8 @@ func TestCheckLogs(t *testing.T) {
 		evBy[x.Requirement] = x
 	}
 	mono := map[string]bool{"sm.round_timer_on_entry": true, "sm.accept_preprepare_order": true, "sm.first_rc_cause": true,
-		"timer.round_timeout": true, "timer.overflow_clamp": true, "timer.cancel_on_arm": true, "timer.single_deferred": true}
+		"timer.round_timeout": true, "timer.overflow_clamp": true, "timer.cancel_on_arm": true, "timer.single_deferred": true,
+		"timer.monotonic": true}
 	passes := 0
 	for _, x := range fromLogs.Results {
 		e := evBy[x.Requirement]
