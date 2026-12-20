@@ -19,16 +19,22 @@ import (
 func init() {
 	check.Register(voteFields{check.Base{ID: "msg.prepare_fields", Reqs: []string{reqPrepareFields}, Kinds: []check.Kind{check.Frames, check.Events}},
 		message.CodePrepare, "PREPARE"})
+	check.Register(voteFields{check.Base{ID: "msg.commit_fields", Reqs: []string{reqCommitFields}, Kinds: []check.Kind{check.Frames, check.Events}},
+		message.CodeCommit, "COMMIT"})
 }
 
-const reqPrepareFields = "WBFT-SM-040"
+const (
+	reqPrepareFields = "WBFT-SM-040"
+	reqCommitFields  = "WBFT-SM-044"
+)
 
 // voteFields decides the fields of the votes a node broadcasts, from its
 // frame dump and its event stream of the same run. For PREPARE
 // (WBFT-SM-040): broadcast_prepare sends sequence and round of the current
 // view, digest = block_hash(current.preprepare.proposal) and prepare_seal =
 // bls_sign(seal_data(header, uint32(round), PREPARE_SEAL)), signed with
-// ECDSA.
+// ECDSA. For COMMIT (WBFT-SM-044): broadcast_commit sends the same fields
+// with commit_seal over COMMIT_SEAL.
 //
 // One message of the node's own sent votes of the code in a run (the
 // signer recovered as for WBFT-SM-085), a message sent to several peers
@@ -36,7 +42,11 @@ const reqPrepareFields = "WBFT-SM-040"
 //
 //   - fields: the message's SEND (by payload_sha256) must be in a step with
 //     the node's PREPREPARE_ACCEPT (it broadcasts the PREPARE on accepting
-//     the PRE-PREPARE), whose view and digest the message must carry. The
+//     the PRE-PREPARE), whose view and digest the message must carry; a
+//     COMMIT's SEND must be in a step with the node's STATE to Prepared
+//     (it broadcasts the COMMIT on reaching Prepared), and carry that view
+//     and the digest of the view's last PREPREPARE_ACCEPT in the engine run
+//     (without one, a view resumed from the write-ahead log, MISSING_DATA). The
 //     seal must have the structure of a compressed G2 point (96 bytes, the
 //     compression flag set, the infinity flag clear: the point at infinity
 //     fails verification, WBFT-CRYPTO-026). A BLS signature is
@@ -151,21 +161,39 @@ func (c voteFields) decide(v *ownVote, er *events.Run, seals map[string][]byte, 
 	}
 	engine, _ := send.Int("engine_run")
 	step := check.StepOf(er, idx)
-	_, accept := step.Find(-1, func(x *events.Event) bool {
-		run, _ := x.Int("engine_run")
-		return x.Kind == "PREPREPARE_ACCEPT" && run == engine
-	})
-	if accept == nil {
-		emit(verdict.Fail, "", fmt.Sprintf("sent in step %d, which accepted no PRE-PREPARE", *send.Step), send)
-		return
+	inRun := func(x *events.Event) bool { run, _ := x.Int("engine_run"); return run == engine }
+	var view *events.View
+	var accept *events.Event
+	if c.code == message.CodePrepare {
+		if _, accept = step.Find(-1, func(x *events.Event) bool { return x.Kind == "PREPREPARE_ACCEPT" && inRun(x) }); accept == nil {
+			emit(verdict.Fail, "", fmt.Sprintf("sent in step %d, which accepted no PRE-PREPARE", *send.Step), send)
+			return
+		}
+		view = accept.View
+	} else {
+		_, prepared := step.Find(-1, func(x *events.Event) bool { return x.Kind == "STATE" && x.Str("to") == "Prepared" && inRun(x) })
+		if prepared == nil || prepared.View == nil {
+			emit(verdict.Fail, "", fmt.Sprintf("sent in step %d, which did not reach Prepared", *send.Step), send)
+			return
+		}
+		view = prepared.View
+		for k := idx; k >= 0 && accept == nil; k-- {
+			if x := er.Events[k]; x.Kind == "PREPREPARE_ACCEPT" && inRun(x) && x.View != nil && x.View.Equal(view) {
+				accept = x
+			}
+		}
+		if accept == nil {
+			emit(verdict.CannotDecide, verdict.MissingData, "the engine run accepted no PRE-PREPARE of "+view.String()+", the view it reached Prepared in (a view resumed from the write-ahead log)", send, prepared)
+			return
+		}
 	}
 	switch {
-	case accept.View == nil || accept.View.Seq != m.Sequence.String() || accept.View.Round != m.Round.String():
-		emit(verdict.Fail, "", fmt.Sprintf("sent in the step that accepted the PRE-PREPARE of %s", accept.View), send, accept)
+	case view == nil || view.Seq != m.Sequence.String() || view.Round != m.Round.String():
+		emit(verdict.Fail, "", fmt.Sprintf("sent in a step of the view %s", view), send, accept)
 	case !strings.EqualFold(accept.Str("digest"), "0x"+hex.EncodeToString(m.Digest[:])):
 		emit(verdict.Fail, "", "the accepted PRE-PREPARE has digest "+accept.Str("digest"), send, accept)
 	default:
-		emit(verdict.Pass, "", "the view and digest of the PRE-PREPARE accepted in the step, a seal of compressed G2 structure", send, accept)
+		emit(verdict.Pass, "", "the view and digest of the step's PRE-PREPARE, a seal of compressed G2 structure", send, accept)
 	}
 }
 
