@@ -86,3 +86,51 @@ func TestOwnVoteAsExtraSeal(t *testing.T) {
 	}
 	wantNotExercised(t, decideSim(t, simRecs(t), simBlocks(t, 0, 8), 1, 8), req)
 }
+
+// TestLateTimeoutBeforeNewHead observes WBFT-SM-080 on copies of
+// round-changes.jsonl. The node decided (4, 3) in step 33, its round timer
+// of (4, 3) (gen 12) still running; the application announced head 4
+// (NEW_HEAD, seq 94) before the core processed it in step 36. The copies
+// add a live expiry of that timer in step 35, between the two: the timeout
+// was processed before the NewHead.
+func TestLateTimeoutBeforeNewHead(t *testing.T) {
+	const req = "WBFT-SM-080"
+	expiry := func(t *testing.T, after string) []rec {
+		r := loadRecs(t, "round-changes.jsonl")
+		at := r[index(t, r, after)]
+		return insertAfter(t, r, after, "12", rec{"gen": json.Number("12"), "view": map[string]any{"seq": "4", "round": "3"},
+			"step": json.Number("35"), "t_mono_ns": at["t_mono_ns"], "t_wall": at["t_wall"]})
+	}
+	t.Run("case 2: the node stays in the decided sequence", func(t *testing.T) {
+		r := expiry(t, "94")
+		res := decide(t, r)
+		wantObserved(t, res, req, 1)
+		if msgs := observedMessages(t, expiry(t, "94"), req); len(msgs) != 1 || !strings.Contains(msgs[0], "head 4 was announced") || !strings.Contains(msgs[0], "case 2") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("case 3: the node catches up through the timeout", func(t *testing.T) {
+		// After the expiry, the step enters (5, 0) by CATCH_UP with the
+		// timeout's target round 4.
+		catchUp := func(t *testing.T) []rec {
+			r := expiry(t, "94")
+			enter := rec{}
+			for k, v := range r[index(t, r, "95")] {
+				enter[k] = v
+			}
+			enter["step"], enter["cause"], enter["requested_round"] = json.Number("35"), "timeout", "4"
+			i := index(t, r, "94") + 2
+			return append(r[:i:i], append([]rec{enter}, r[i:]...)...)
+		}
+		wantObserved(t, decide(t, catchUp(t)), req, 1)
+		if msgs := observedMessages(t, catchUp(t), req); len(msgs) != 1 || !strings.Contains(msgs[0], "case 3") {
+			t.Errorf("messages %q", msgs)
+		}
+	})
+	t.Run("an expiry before the head is announced is not an instance", func(t *testing.T) {
+		wantNotExercised(t, decide(t, expiry(t, "90")), req)
+	})
+	t.Run("the honest stream has no instance", func(t *testing.T) {
+		wantNotExercised(t, decide(t, loadRecs(t, "round-changes.jsonl")), req)
+	})
+}
