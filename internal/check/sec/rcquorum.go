@@ -14,6 +14,7 @@ import (
 	"github.com/0xmhha/wbft-inspector/internal/spec/header"
 	"github.com/0xmhha/wbft-inspector/internal/spec/justify"
 	"github.com/0xmhha/wbft-inspector/internal/spec/message"
+	"github.com/0xmhha/wbft-inspector/internal/spec/rlp"
 	"github.com/0xmhha/wbft-inspector/internal/verdict"
 )
 
@@ -80,24 +81,9 @@ func (c rcQuorumPropose) Run(_ context.Context, in *check.Inputs, out check.Emit
 	dumps := map[[2]string]*dumpRun{}
 	for _, d := range in.Frames {
 		for _, recs := range check.FrameRuns(d) {
-			if len(recs) == 0 {
-				continue
+			if len(recs) > 0 {
+				dumps[[2]string{strings.ToLower(recs[0].Node), recs[0].Run}] = indexDumpRun(d, recs)
 			}
-			dr := &dumpRun{d: d, byDedup: map[string]*frames.Record{}, byPayload: map[string]*frames.Record{}}
-			for _, r := range recs {
-				switch {
-				case r.Type == "dropped":
-					dr.dropped = true
-				case r.Type == "frame" && r.Payload != "":
-					if k := strings.ToLower(r.DedupKey); k != "" && dr.byDedup[k] == nil {
-						dr.byDedup[k] = r
-					}
-					if r.Dir == "out" && dr.byPayload[r.Payload] == nil {
-						dr.byPayload[r.Payload] = r
-					}
-				}
-			}
-			dumps[[2]string{strings.ToLower(recs[0].Node), recs[0].Run}] = dr
 		}
 	}
 	for _, r := range in.Events.Runs {
@@ -204,8 +190,11 @@ type roundChangeSet struct {
 	highestRound *big.Int
 	highestBlock *[32]byte
 	prepares     []justify.Prepare
-	reason       verdict.Reason
-	why          string
+	// signed is the signed payload [rc_payload, signature] of each
+	// source's stored ROUND-CHANGE whose payload the dump holds.
+	signed map[[20]byte][]byte
+	reason verdict.Reason
+	why    string
 }
 
 // rebuildRoundChanges rebuilds the ROUND-CHANGEs the node stored for the
@@ -214,7 +203,10 @@ type roundChangeSet struct {
 // unknown.
 func rebuildRoundChanges(r *events.Run, i int, engine int64, dr *dumpRun, q uint64, withQ bool) *roundChangeSet {
 	at := r.Events[i]
-	set := &roundChangeSet{}
+	if at.View == nil {
+		return &roundChangeSet{reason: verdict.MissingData, why: "the record has no view"}
+	}
+	set := &roundChangeSet{signed: map[[20]byte][]byte{}}
 	entered := false
 	bySource := map[string]int{}
 	incomplete := func(reason verdict.Reason, why string) {
@@ -248,7 +240,9 @@ func rebuildRoundChanges(r *events.Run, i int, engine int64, dr *dumpRun, q uint
 		var pb *[32]byte
 		var ps []justify.Prepare
 		if f := dr.frameOf(x.Str("dedup_key")); f != nil {
-			pr, pb, ps = storedPair(dr.d, f, &rc)
+			var signed []byte
+			pr, pb, ps, signed = storedPair(dr.d, f, &rc)
+			set.signed[rc.Source] = signed
 		} else {
 			incomplete(verdict.MissingData, "the frame dump does not hold a stored ROUND-CHANGE of "+src)
 		}
@@ -291,40 +285,43 @@ func (dr *dumpRun) frameOf(k string) *frames.Record {
 // prepared pair of rc and returns (pr, block hash, prepares) as
 // round_changes.add receives them (WBFT-SM-054: all three only with a
 // prepared round, a prepared block of the sequence and a non-empty
-// justification).
-func storedPair(d *frames.Dump, f *frames.Record, rc *justify.RoundChange) (*big.Int, *[32]byte, []justify.Prepare) {
+// justification), and the message's signed payload [rc_payload,
+// signature].
+func storedPair(d *frames.Dump, f *frames.Record, rc *justify.RoundChange) (pr *big.Int, pb *[32]byte, ps []justify.Prepare, signed []byte) {
 	payload, err := d.Payload(f)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
+	}
+	if outer, err := rlp.Items(payload); err == nil && len(outer) > 0 {
+		signed = outer[0].Raw
 	}
 	m, err := message.Decode(message.CodeRoundChange, payload)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, signed
 	}
 	if m.HasDigest {
 		rc.PreparedRound, rc.PreparedDigest = m.PreparedRound, m.Digest
 	}
 	body, err := message.DecodeRoundChangeBody(payload)
 	if err != nil || m.PreparedRound == nil || body.PreparedHeader == nil || len(body.Justification) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, signed
 	}
 	h, err := header.Decode(body.PreparedHeader)
 	if err != nil || h.Number.Cmp(m.Sequence) != 0 {
-		return nil, nil, nil
+		return nil, nil, nil, signed
 	}
-	var pb [32]byte
+	var hash [32]byte
 	if b, err := hex.DecodeString(strings.TrimPrefix(h.Hash(), "0x")); err == nil {
-		copy(pb[:], b)
+		copy(hash[:], b)
 	}
-	var ps []justify.Prepare
 	for _, raw := range body.Justification {
 		p, err := message.Decode(message.CodePrepare, raw)
 		if err != nil {
-			return nil, nil, nil
+			return nil, nil, nil, signed
 		}
 		ps = append(ps, justify.Prepare{Source: p.Signer, View: justify.View{Sequence: p.Sequence, Round: p.Round}, Digest: p.Digest})
 	}
-	return m.PreparedRound, &pb, ps
+	return m.PreparedRound, &hash, ps, signed
 }
 
 // matching is has_matching_round_change_and_prepares (A-05 §11.3): at

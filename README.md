@@ -303,7 +303,7 @@ requirements:
 | `bind_prepared_certificate` | WBFT-SM-024, WBFT-SM-028, WBFT-SM-053 |
 | `drop_unbound_extra_seals` | WBFT-SM-020, WBFT-SM-063 |
 | `resume_round_proposals` | WBFT-SM-032, WBFT-SM-058 |
-| `refresh_round_certificates` | WBFT-SM-055, WBFT-SM-058, WBFT-SM-059 |
+| `refresh_round_certificates` | WBFT-SM-035, WBFT-SM-055, WBFT-SM-058, WBFT-SM-059 |
 | `clear_current_extra_seals` | WBFT-SM-024, WBFT-SM-067, WBFT-SM-068 |
 | `validate_round_proposals` | WBFT-SM-018, WBFT-SM-059 |
 | `cap_initial_round_timeout` | WBFT-TIMER-002, WBFT-TIMER-005, WBFT-TIMER-006, WBFT-TIMER-010, WBFT-TIMER-012, WBFT-SM-089 |
@@ -384,7 +384,7 @@ this repository; `run.inspector.catalog_sha256` then differs as well.
 ## Coverage
 
 Chapters A-05 and A-06 have 70 requirements tagged `Observable:` in the
-pinned specification. 59 of them have a checker in this version; the other 11
+pinned specification. 60 of them have a checker in this version; the other 10
 are in the catalog with the checker planned for them and are reported
 `NOT_RUN`.
 
@@ -692,6 +692,17 @@ complete set and is undecided otherwise). Row 27 fails with a PRE-PREPARE in
 the step, is undecided without a prepared block among the stored messages
 (the proposal is the pending request), and with one and a complete set
 fails when `is_justified` holds.
+With the event stream of the same run, WBFT-SM-035 (the fields of the
+PRE-PREPARE `send_preprepare` broadcasts): one instance per own PRE-PREPARE
+broadcast (`SEND` with cause `broadcast`), read from its frame. Its view
+must be the node's view at the send; a round-0 message has empty
+justification lists; in round > 0 the justification ROUND-CHANGEs are for
+the message's view with different signers, and, against the ROUND-CHANGEs
+the node stored for the view up to the end of the step (rebuilt as for
+WBFT-SM-059), hold each stored source's signed payload byte for byte and
+the PREPAREs of the highest prepared certificate. A difference fails with a
+complete rebuilt set and is undecided otherwise. Whether the proposal is the
+one to send is not judged (WBFT-SM-058 is not Observable).
 With the event stream of the same run, WBFT-SM-053 (the fields of the
 ROUND-CHANGE `broadcast_round_change` sends): one instance per own
 ROUND-CHANGE a run sends with cause `broadcast` or `retry`, read from the
@@ -804,7 +815,7 @@ another block. The wbft simulator records neither failure record, so its
 streams do not exercise it.
 
 Not implemented yet: the requirements that need message payloads or frame
-captures (WBFT-SM-035, -040, -044, -064), the `MAY`
+captures (WBFT-SM-040, -044, -064), the `MAY`
 rules that give observations rather than verdicts (WBFT-SM-078, -080, -081,
 -082, -091), and WBFT-TIMER-001, -008.
 `wbft-inspector catalog list` prints the current state.
