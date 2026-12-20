@@ -15,6 +15,7 @@ import (
 func init() {
 	ev := []check.Kind{check.Events}
 	check.Register(roundTimeout{check.Base{ID: "timer.round_timeout", Reqs: []string{"WBFT-TIMER-002", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-007"}, Kinds: ev}})
+	check.Register(overflowClamp{check.Base{ID: "timer.overflow_clamp", Reqs: []string{"WBFT-TIMER-008"}, Kinds: ev}})
 	check.Register(cancelOnArm{check.Base{ID: "timer.cancel_on_arm", Reqs: []string{"WBFT-TIMER-013", "WBFT-TIMER-033"}, Kinds: ev}})
 	check.Register(staleExpiry{check.Base{ID: "timer.stale_expiry", Reqs: []string{"WBFT-TIMER-014"}, Kinds: ev, ReadsLogs: true}})
 	check.Register(expiryActions{check.Base{ID: "timer.expiry_actions", Reqs: []string{"WBFT-TIMER-015", "WBFT-TIMER-017"}, Kinds: ev, ReadsLogs: true}})
@@ -41,6 +42,55 @@ func gen(e *events.Event) int64 { g, _ := e.Int("gen"); return g }
 type roundTimeout struct{ check.Base }
 
 func (c roundTimeout) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	roundArms(in, out, func(e *events.Event, warn string, ok bool, emit func(req string)) {
+		if !ok {
+			for _, req := range c.Reqs {
+				emit(req)
+			}
+			return
+		}
+		emit("WBFT-TIMER-005")
+		emit("WBFT-TIMER-002")
+		cfg := in.Config.At(e.View.SeqBig())
+		base := int64(cfg.RequestTimeoutMs) * 1_000_000
+		limit := int64(cfg.MaxRequestTimeoutSeconds) * 1_000_000_000
+		if limit > 0 && base > limit {
+			emit("WBFT-TIMER-006")
+		}
+		if warn == timers.WarnCapGuard {
+			emit("WBFT-TIMER-007")
+		}
+	})
+	return nil
+}
+
+// overflowClamp decides WBFT-TIMER-008: in the uncapped branch, a round
+// timeout whose 2^r × base is NaN, infinite or above 2^63 in binary64 is
+// clamped to MAX_INT64 ns (9223372036854 ms in duration_ms), a timer that
+// never expires in practice. Each round-timer arm for which round_timeout
+// takes that branch is an instance, decided as for WBFT-TIMER-005: the
+// declared duration must be the clamped one, and a live expiry must come
+// after it. The reference's Warn log line is not decided. On the mainnet
+// preset (2 s, no cap) the branch starts at round 33, so real streams
+// leave the requirement not exercised.
+type overflowClamp struct{ check.Base }
+
+func (c overflowClamp) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	roundArms(in, out, func(_ *events.Event, warn string, ok bool, emit func(req string)) {
+		if !ok || warn == timers.WarnClamp {
+			emit("WBFT-TIMER-008")
+		}
+	})
+	return nil
+}
+
+// roundArms decides every round-timer arm of the input as WBFT-TIMER-005
+// does and calls f with the arm, the warning of its round_timeout, whether
+// that could be computed (a chain configuration was given), and a function
+// that emits the arm's verdict for a requirement: MISSING_DATA without a
+// chain configuration, else FAIL when the declared duration differs from
+// round_timeout or a live expiry does not match it.
+func roundArms(in *check.Inputs, out check.Emitter, f func(e *events.Event, warn string, ok bool, emit func(req string))) {
 	timing := check.NewTimerTiming(in)
 	type arm struct {
 		r    *events.Run
@@ -66,13 +116,13 @@ func (c roundTimeout) Run(_ context.Context, in *check.Inputs, out check.Emitter
 		}
 	})
 	for _, a := range arms {
-		emit := func(instance verdict.Instance) { out.Emit(timing.Evidence(instance, a.fire)) }
 		e := a.e
 		want, warn, ok := in.RoundTimeout(e.View)
 		if !ok {
-			for _, req := range c.Reqs {
-				emit(check.Undecided(req, e, verdict.MissingData, "no chain configuration; round_timeout cannot be computed (give --chain-config)"))
-			}
+			f(e, "", false, func(req string) {
+				out.Emit(timing.Evidence(check.Undecided(req, e, verdict.MissingData,
+					"no chain configuration; round_timeout cannot be computed (give --chain-config)"), a.fire))
+			})
 			continue
 		}
 		got, _ := e.Int("duration_ms")
@@ -100,19 +150,10 @@ func (c roundTimeout) Run(_ context.Context, in *check.Inputs, out check.Emitter
 				msg += fmt.Sprintf(", expired after %d ms", d/1_000_000)
 			}
 		}
-		emit(check.New("WBFT-TIMER-005", e, v, reason, msg, more...))
-		emit(check.New("WBFT-TIMER-002", e, v, reason, msg, more...))
-		cfg := in.Config.At(e.View.SeqBig())
-		base := int64(cfg.RequestTimeoutMs) * 1_000_000
-		limit := int64(cfg.MaxRequestTimeoutSeconds) * 1_000_000_000
-		if limit > 0 && base > limit {
-			emit(check.New("WBFT-TIMER-006", e, v, reason, msg, more...))
-		}
-		if warn == timers.WarnCapGuard {
-			emit(check.New("WBFT-TIMER-007", e, v, reason, msg, more...))
-		}
+		f(e, warn, true, func(req string) {
+			out.Emit(timing.Evidence(check.New(req, e, v, reason, msg, more...), a.fire))
+		})
 	}
-	return nil
 }
 
 // cancelOnArm decides WBFT-TIMER-013 and WBFT-TIMER-033: arming or
