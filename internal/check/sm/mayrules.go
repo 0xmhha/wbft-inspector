@@ -19,6 +19,7 @@ import (
 func init() {
 	ev := []check.Kind{check.Events}
 	check.Register(ownVoteExtra{check.Base{ID: "sm.own_vote_extra", Reqs: []string{"WBFT-SM-078"}, Kinds: ev, ReadsLogs: true}})
+	check.Register(lateTimeoutCatchUp{check.Base{ID: "sm.late_timeout_catchup", Reqs: []string{"WBFT-SM-080"}, Kinds: ev, ReadsLogs: true}})
 }
 
 // observed returns the PASS instance of an allowed behaviour seen at e.
@@ -52,3 +53,57 @@ func (c ownVoteExtra) Run(_ context.Context, in *check.Inputs, out check.Emitter
 	})
 	return nil
 }
+
+// lateTimeoutCatchUp observes WBFT-SM-080: a round timeout that fired
+// before the node processed a NewHead may be processed first. The node
+// then shows case 2 of A-05 section 14.2 (it stays in the sequence the head
+// completes and enters round r + 1 there) or case 3 (start_new_round takes
+// branch CATCH_UP with target r + 1 and the node enters (head + 1, 0)).
+//
+// A node records NEW_HEAD when its application announces a head, before
+// the core processes it. One instance per live round-timer expiry
+// processed after a NEW_HEAD of the same run whose number is at least the
+// expiry's sequence, or in the step of a ROUND_ENTER of branch CATCH_UP,
+// cause timeout and a requested round above 0 (case 3, which a wbft node
+// cannot show: its core takes a new head only from the NewHead input). The
+// actions on the expiry are decided by WBFT-TIMER-015, WBFT-TIMER-017 and
+// WBFT-SM-089, the ROUND-CHANGE after the decision is WBFT-SM-091's.
+type lateTimeoutCatchUp struct{ check.Base }
+
+func (c lateTimeoutCatchUp) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
+	const req = "WBFT-SM-080"
+	heads := map[*events.Run]*events.Event{} // the NEW_HEAD of the highest number of a run so far
+	check.Walk(in, func(r *events.Run, i int, st *events.State) {
+		e := r.Events[i]
+		if e.Kind == "NEW_HEAD" {
+			if h := heads[r]; h == nil || check.Cmp(e.Str("number"), h.Str("number")) > 0 {
+				heads[r] = e
+			}
+			return
+		}
+		if e.Kind != "TIMER_FIRE" || e.Str("timer") != events.TimerRound || e.Step == nil || e.View == nil {
+			return
+		}
+		if tm := st.Armed[events.TimerRound]; tm == nil || tm.Gen != gen(e) {
+			return // not the live timer
+		}
+		s := check.StepOf(r, i)
+		_, catchUp := s.Find(i, func(x *events.Event) bool {
+			return x.Kind == "ROUND_ENTER" && x.Str("branch") == "CATCH_UP" && x.Str("cause") == "timeout" &&
+				check.Cmp(x.Str("requested_round"), "0") > 0
+		})
+		head := heads[r]
+		announced := head != nil && check.Cmp(head.Str("number"), e.View.Seq) >= 0
+		switch {
+		case catchUp != nil:
+			out.Emit(observed(req, e, fmt.Sprintf("the expiry of the round timer of %s took branch CATCH_UP with target round %s and entered %s (case 3 of A-05 section 14.2)",
+				e.View, catchUp.Str("requested_round"), catchUp.View), catchUp, head))
+		case announced:
+			out.Emit(observed(req, e, fmt.Sprintf("the round timer of %s expired after head %s was announced and before the node processed it; the node stayed in sequence %s (case 2 of A-05 section 14.2)",
+				e.View, head.Str("number"), e.View.Seq), head))
+		}
+	})
+	return nil
+}
+
+func gen(e *events.Event) int64 { g, _ := e.Int("gen"); return g }
