@@ -105,7 +105,7 @@ func itoa(n int) string {
 }
 
 // TestBehaviours reads the names of NODE_START "improvements", once each
-// across runs, and marks a declaration without a name.
+// across runs and sources, and marks a declaration without a name.
 func TestBehaviours(t *testing.T) {
 	dir := t.TempDir()
 	start := func(run, imps string) string {
@@ -127,6 +127,17 @@ func TestBehaviours(t *testing.T) {
 		start("r2", `[{"name":"b","source":"app"},{"name":"c","source":"node"}]`))
 	if !n.Optional || n.Unnamed || strings.Join(n.Behaviours, ",") != "a,b,c" {
 		t.Errorf("named: %+v", n)
+	}
+	// An option that acts in the node and in its application is listed with
+	// both sources; an application without its part leaves one entry.
+	for _, list := range []string{
+		`[{"name":"b","source":"node"},{"name":"b","source":"app"}]`,
+		`[{"name":"b","source":"node"}]`,
+		`[{"name":"b","source":"app"}]`,
+	} {
+		if n := load(start("r1", list)); !n.Optional || n.Unnamed || strings.Join(n.Behaviours, ",") != "b" {
+			t.Errorf("%s: %+v", list, n)
+		}
 	}
 	if n := load(start("r1", `[{"id":"X","source":"node"}]`)); !n.Optional || !n.Unnamed {
 		t.Errorf("without a name: %+v", n)
