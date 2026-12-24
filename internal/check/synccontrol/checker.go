@@ -86,14 +86,20 @@ func (c downloaderCore) Run(_ context.Context, in *check.Inputs, out check.Emitt
 			switch {
 			case before && len(lifecycles[i]) == 1 && lifecycles[i][0].Kind == "ENGINE_STOP":
 				value, message = verdict.Fail, "later downloader handling stopped the core after the first successful sync"
-			case !before && notification.Kind == "start" && len(lifecycles[i]) == 1 && lifecycles[i][0].Kind == "ENGINE_START":
+			// A handling can act on a later notification than the one it
+			// names. The next two calls fail only when the record excludes
+			// that: for the start see startedDuring, and a stop is wrong
+			// after a success and when no other sync began.
+			case !before && notification.Kind == "start" && len(lifecycles[i]) == 1 && lifecycles[i][0].Kind == "ENGINE_START" && view.startedDuring(i, lifecycles[i][0]):
 				value, message = verdict.Fail, "downloader start restarted the core before the first successful sync"
-			case !before && notification.Kind != "start" && len(lifecycles[i]) == 1 && lifecycles[i][0].Kind == "ENGINE_STOP":
+			case !before && notification.Kind != "start" && len(lifecycles[i]) == 1 && lifecycles[i][0].Kind == "ENGINE_STOP" && (notification.Kind == "done" || i+1 == len(view.typed.Notifications)):
 				value, message = verdict.Fail, "downloader completion stopped the core before the first successful sync"
 			case *control.FirstBefore != before || *control.FirstAfter != first:
 				value, reason, message = verdict.CannotDecide, verdict.InconsistentInput, "recorded first-success guard differs from the complete notification sequence"
 			case *control.Failed:
 				value, reason, message = verdict.CannotDecide, verdict.ObserverScope, "control call failed; successful lifecycle completion is not established"
+			case !before && control.Action != "none" && control.Action != want:
+				value, reason, message = verdict.CannotDecide, verdict.ObserverScope, "the record does not show whether the opposite control call came before the next notification"
 			case control.Action != want:
 				value, reason, message = verdict.CannotDecide, verdict.ObserverScope, "the required control action has no uniquely attributable call range"
 			case want == "none" && (!*control.RunningBefore || !*control.RunningAfter):

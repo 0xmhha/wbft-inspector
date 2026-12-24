@@ -24,18 +24,30 @@ type handled struct {
 }
 
 // recorded builds the three sources of one process from its canonical event
-// kinds, its notifications and their handlings. Every request is recorded
-// directly before the first handling with its number or a higher one. Like
-// controlled, it is a synthetic source of the reader's contract.
+// kinds, its notifications and their handlings. A NEW_HEAD or ROUND_ENTER can
+// name its height ("NEW_HEAD:4"); the default and the head of a completion is
+// 3. A ROUND_ENTER belongs to the current engine run. Every request is
+// recorded directly before the first handling with its number or a higher
+// one. Like controlled, it is a synthetic source of the reader's contract.
 func recorded(kinds, notifications []string, handlings []handled) controlledSource {
 	s := controlledSource{}
+	engineRun := 0
 	for i, kind := range kinds {
+		kind, height, named := strings.Cut(kind, ":")
+		if !named {
+			height = "3"
+		}
 		e := row{"v": 1, "node": testNode, "run": testRun, "seq": i, "kind": kind, "t_wall": "2026-01-01T00:00:00Z", "t_mono_ns": i}
 		switch kind {
 		case "NODE_START":
 			e["validator"] = true
 		case "NEW_HEAD":
-			e["number"], e["hash"] = "3", testHash
+			e["number"], e["hash"] = height, testHash
+		case "ENGINE_START":
+			engineRun++
+			e["engine_run"] = engineRun
+		case "ROUND_ENTER":
+			e["engine_run"], e["view"] = engineRun, row{"seq": height, "round": "0"}
 		}
 		s.events = append(s.events, e)
 	}
@@ -81,10 +93,10 @@ func recorded(kinds, notifications []string, handlings []handled) controlledSour
 
 // startDuringFirstSync is the source of a node that starts its core while
 // the first synchronisation still runs: a second handling of its start
-// notification makes the call. The synchronisation then succeeds, and a
-// later one leaves the core running.
+// notification makes the call. The core enters height 3, the synchronisation
+// then succeeds with head 3, and a later one leaves the core running.
 func startDuringFirstSync() controlledSource {
-	return recorded([]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "NEW_HEAD", "ENGINE_STOP", "NODE_STOP"},
+	return recorded([]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "ROUND_ENTER", "NEW_HEAD", "ENGINE_STOP", "NODE_STOP"},
 		[]string{"start", "done", "start", "done"},
 		[]handled{
 			{1, "stop", 2, 3, true, false, false, false},
@@ -100,6 +112,34 @@ func startDuringFirstSync() controlledSource {
 func startDuringOpenSync() controlledSource {
 	return recorded([]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "ENGINE_STOP", "NODE_STOP"}, []string{"start"},
 		[]handled{{1, "stop", 2, 3, true, false, false, false}, {1, "start", 3, 4, false, true, false, false}})
+}
+
+// requestsLast records every request after all handlings. The reader allows
+// that, and it changes nothing about the notifications.
+func requestsLast(s controlledSource) controlledSource {
+	ordered := []row{s.frames[0]}
+	for _, stage := range []string{"processed", "requested"} {
+		for _, f := range s.frames[1:] {
+			if f["sync_control"].(row)["stage"] == stage {
+				ordered = append(ordered, f)
+			}
+		}
+	}
+	requested := map[any]int{}
+	for i, f := range ordered[1:] {
+		f["seq"], f["journal_offset"], f["t_mono_ns"] = i+2, (i+2)*64, i+2
+		if c := f["sync_control"].(row); c["stage"] == "requested" {
+			requested[c["request"]] = i + 2
+		}
+	}
+	for _, f := range ordered[1:] {
+		if c := f["sync_control"].(row); c["stage"] == "processed" {
+			seq := requested[c["request"]]
+			c["request_source"] = row{"source_available": true, "source_seq": strconv.Itoa(seq), "source_segment": "0", "source_offset": strconv.Itoa(seq * 64)}
+		}
+	}
+	s.frames = ordered
+	return s
 }
 
 // laterStopWithRepeatedHandling is the source of a node that stops its core
@@ -161,10 +201,12 @@ func TestContradictingControlCallFails(t *testing.T) {
 		want         verdict.Verdict
 	}{
 		{"start during the first sync", startDuringFirstSync, nil, "ENGINE_START", verdict.Fail},
+		{"start during the first sync, requests recorded last", func() controlledSource { return requestsLast(startDuringFirstSync()) }, nil, "ENGINE_START", verdict.Fail},
 		{"start during a sync that does not end", startDuringOpenSync, nil, "ENGINE_START", verdict.Fail},
 		{"start, another option", startDuringFirstSync, []string{"commit_watchdog"}, "ENGINE_START", verdict.Fail},
 		{"start, declared", startDuringFirstSync, []string{"limit_first_sync_stop"}, "ENGINE_START", verdict.CannotDecide},
 		{"later stop", laterStopWithRepeatedHandling, nil, "ENGINE_STOP", verdict.Fail},
+		{"later stop, requests recorded last", func() controlledSource { return requestsLast(laterStopWithRepeatedHandling()) }, nil, "ENGINE_STOP", verdict.Fail},
 		{"later stop for a sync that does not end", laterStopInOpenSync, nil, "ENGINE_STOP", verdict.Fail},
 		{"later stop, declared", laterStopWithRepeatedHandling, []string{"pause_on_resync"}, "ENGINE_STOP", verdict.CannotDecide},
 	} {
@@ -225,6 +267,118 @@ func TestOptionDeclaredByNodeAndApplicationCountsOnce(t *testing.T) {
 	}
 }
 
+// A request can be recorded after the handling of an earlier one although its
+// notification came before, so the position of the record of an end does not
+// show that a start came before the end. These nodes follow the requirement:
+// they act on the state the application reported last, and the handling they
+// record names an earlier notification.
+func TestLateRequestRecordDoesNotFailAnHonestNode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source controlledSource
+	}{
+		// The sync ended with head 3, so the core starts at height 4.
+		{"start after the sync succeeded, repeated handling", recorded(
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "NEW_HEAD", "ENGINE_START", "ROUND_ENTER:4", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "done"},
+			[]handled{
+				{1, "stop", 2, 3, true, false, false, false},
+				{1, "start", 4, 5, false, true, false, false},
+				{2, "none", 0, 0, true, true, false, true},
+			})},
+		{"start after the sync failed, repeated handling", recorded(
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "ROUND_ENTER", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "failed"},
+			[]handled{
+				{1, "stop", 2, 3, true, false, false, false},
+				{1, "start", 3, 4, false, true, false, false},
+				{2, "none", 0, 0, true, true, false, false},
+			})},
+		{"start after the sync succeeded, one handling each", recorded(
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "NEW_HEAD", "ENGINE_START", "ROUND_ENTER:4", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "failed", "start", "done"},
+			[]handled{
+				{1, "stop", 2, 3, true, false, false, false},
+				{2, "none", 0, 0, false, false, false, false},
+				{3, "start", 4, 5, false, true, false, false},
+				{4, "none", 0, 0, true, true, false, true},
+			})},
+		{"stop after the next sync began, one handling each", recorded(
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "NEW_HEAD", "ENGINE_START", "ROUND_ENTER:4", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "failed", "start", "done"},
+			[]handled{
+				{1, "none", 0, 0, true, true, false, false},
+				{2, "stop", 2, 3, true, false, false, false},
+				{3, "none", 0, 0, false, false, false, false},
+				{4, "start", 4, 5, false, true, false, true},
+			})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, source := range []controlledSource{tc.source, requestsLast(tc.source)} {
+				for _, i := range judgeAll(t, source) {
+					if i.Verdict == verdict.Fail {
+						t.Errorf("honest node failed: %s: %s", i.Key, i.Message)
+					}
+				}
+			}
+		})
+	}
+}
+
+// With one handling for each notification the two calls that contradict the
+// requirement before the first success fail when the record shows their
+// order, wherever the requests are recorded.
+func TestOppositeCallBeforeTheFirstSuccessFails(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		kinds         []string
+		notifications []string
+		handlings     []handled
+		key           string
+	}{
+		{"start before the end, which names the entered height",
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "ROUND_ENTER", "NEW_HEAD", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "failed", "start", "done"},
+			[]handled{
+				{1, "stop", 2, 3, true, false, false, false},
+				{2, "none", 0, 0, false, false, false, false},
+				{3, "start", 3, 4, false, true, false, false},
+				{4, "none", 0, 0, true, true, false, true},
+			}, "3"},
+		{"stop after the success",
+			[]string{"NODE_START", "ENGINE_START", "NEW_HEAD", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "done", "start", "done"},
+			[]handled{
+				{1, "none", 0, 0, true, true, false, false},
+				{2, "stop", 3, 4, true, false, false, true},
+				{3, "none", 0, 0, false, false, true, true},
+				{4, "none", 0, 0, false, false, true, true},
+			}, "2"},
+		{"stop after a failed sync that no other follows",
+			[]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "NODE_STOP"},
+			[]string{"start", "failed"},
+			[]handled{
+				{1, "none", 0, 0, true, true, false, false},
+				{2, "stop", 2, 3, true, false, false, false},
+			}, "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := recorded(tc.kinds, tc.notifications, tc.handlings)
+			for _, s := range []controlledSource{source, requestsLast(source)} {
+				var failed []string
+				for _, i := range judgeAll(t, s) {
+					if i.Verdict == verdict.Fail {
+						failed = append(failed, i.Key)
+					}
+				}
+				if len(failed) != 1 || failed[0] != "sync:"+testRun+":"+tc.key {
+					t.Errorf("failures %q, want the handling of notification %s", failed, tc.key)
+				}
+			}
+		})
+	}
+}
+
 // Without a call that contradicts the requirement a repeated handling
 // decides nothing.
 func TestRepeatedHandlingWithoutContradictionStaysUndecided(t *testing.T) {
@@ -241,6 +395,24 @@ func TestRepeatedHandlingWithoutContradictionStaysUndecided(t *testing.T) {
 		}},
 		{"the recorded core state differs", func(s controlledSource) controlledSource { control(s, 3)["running_before"] = true; return s }},
 		{"the notification differs", func(s controlledSource) controlledSource { s.typed[1]["kind"] = "failed"; return s }},
+		// Each part of the proof that the start came before the end.
+		{"the start records no height", func(s controlledSource) controlledSource { s.events[4]["kind"] = "STATE"; return s }},
+		{"the height is of another engine run", func(s controlledSource) controlledSource { s.events[4]["engine_run"] = 1; return s }},
+		{"the height has no engine run", func(s controlledSource) controlledSource { delete(s.events[4], "engine_run"); return s }},
+		{"the height is of a message", func(s controlledSource) controlledSource { s.events[4]["kind"] = "MSG_OUTCOME"; return s }},
+		{"the core entered the height after the completion", func(s controlledSource) controlledSource {
+			s.events[4]["view"] = row{"seq": "4", "round": "0"}
+			return s
+		}},
+		{"the head was announced before the start", func(s controlledSource) controlledSource {
+			return recorded([]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "NEW_HEAD", "ENGINE_START", "ROUND_ENTER", "ENGINE_STOP", "NODE_STOP"},
+				[]string{"start", "done"},
+				[]handled{
+					{1, "stop", 2, 3, true, false, false, false},
+					{1, "start", 4, 5, false, true, false, false},
+					{2, "none", 0, 0, true, true, false, true},
+				})
+		}},
 		{"the end was requested before the handling", func(controlledSource) controlledSource {
 			// Requests 1 and 2 precede the handlings 2 and 3.
 			return recorded([]string{"NODE_START", "ENGINE_START", "ENGINE_STOP", "ENGINE_START", "NEW_HEAD", "ENGINE_STOP", "NODE_STOP"},
