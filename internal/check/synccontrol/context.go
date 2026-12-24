@@ -28,7 +28,10 @@ type contextView struct {
 
 func number(value string) uint64 { n, _ := strconv.ParseUint(value, 10, 64); return n }
 
-func retainedContext(in *check.Inputs, run *events.Run) (*contextView, error) {
+// recordedContext returns the view of a process whose three sources are
+// complete and whose recorded requests are the typed notifications, one to
+// one. The handlings of the requests are not matched yet (matchHandlings).
+func recordedContext(in *check.Inputs, run *events.Run) (*contextView, error) {
 	if run == nil || run.FromLog || len(run.Lost) != 0 || len(run.Events) < 2 || in.Events == nil || len(in.Events.Errors) != 0 || len(in.Events.UnknownKinds) != 0 {
 		return nil, errors.New("canonical process coverage is unavailable")
 	}
@@ -109,23 +112,19 @@ func retainedContext(in *check.Inputs, run *events.Run) (*contextView, error) {
 	sort.Slice(v.operations, func(i, j int) bool {
 		return number(v.operations[i].SyncControl.Operation) < number(v.operations[j].SyncControl.Operation)
 	})
-	if len(v.requests) != len(typed.Notifications) || len(v.operations) != len(v.requests) {
-		return nil, errors.New("typed notifications do not have one unique handling each")
+	if len(v.requests) != len(typed.Notifications) {
+		return nil, errors.New("typed notifications do not have one recorded request each")
 	}
 	if typed.Footer.Observed != strconv.Itoa(len(v.requests)) || typed.Footer.Written != strconv.Itoa(len(v.requests)) {
 		return nil, errors.New("typed notification counts differ from retained controls")
 	}
 	active := false
 	for i, n := range typed.Notifications {
-		id := strconv.Itoa(i + 1)
-		request, operation := v.requests[i], v.operations[i]
-		r, c := request.SyncControl, operation.SyncControl
-		linked, ok := v.source.Request(operation)
-		if n.Sequence != id || r.Request != id || c.Request != id || c.Operation != id || !ok || linked != request || *c.SequenceExhausted {
-			return nil, errors.New("control handling is superseded, repeated, reordered or lacks an exact request link")
+		id, r := strconv.Itoa(i+1), v.requests[i].SyncControl
+		if n.Sequence != id || r.Request != id {
+			return nil, errors.New("typed notifications and recorded requests have different sequences")
 		}
-		syncing, success := n.Kind == "start", n.Kind == "done"
-		if *r.Syncing != syncing || *r.Success != success || *c.Syncing != syncing || *c.Success != success {
+		if *r.Syncing != (n.Kind == "start") || *r.Success != (n.Kind == "done") {
 			return nil, errors.New("typed notification and recorded request states differ")
 		}
 		switch n.Kind {
@@ -146,8 +145,25 @@ func retainedContext(in *check.Inputs, run *events.Run) (*contextView, error) {
 			return nil, fmt.Errorf("completion %s lacks the original canonical head number and hash", id)
 		}
 	}
-	if active {
-		return nil, errors.New("downloader cycle remains open at shutdown")
-	}
 	return v, nil
+}
+
+// matchHandlings checks that every notification has exactly one handling,
+// in order, and that the last synchronisation ended. Only then can the
+// source prove a pass.
+func (v *contextView) matchHandlings() error {
+	if len(v.operations) != len(v.requests) {
+		return errors.New("typed notifications do not have one unique handling each")
+	}
+	for i, operation := range v.operations {
+		id, c := strconv.Itoa(i+1), operation.SyncControl
+		linked, ok := v.source.Request(operation)
+		if c.Request != id || c.Operation != id || !ok || linked != v.requests[i] || *c.SequenceExhausted {
+			return errors.New("control handling is superseded, repeated, reordered or lacks an exact request link")
+		}
+	}
+	if n := len(v.typed.Notifications); n > 0 && v.typed.Notifications[n-1].Kind == "start" {
+		return errors.New("downloader cycle remains open at shutdown")
+	}
+	return nil
 }

@@ -16,7 +16,9 @@ func init() {
 	check.Register(downloaderCore{check.Base{ID: "sync.downloader_core", Reqs: []string{requirement}, Kinds: []check.Kind{check.Events, check.Frames, check.SyncObservations}}})
 }
 
-// Only a closed, unique source context can produce a decided instance.
+// Only a closed, unique source context can produce a pass. Without one a
+// control call that contradicts the requirement still fails
+// (contradictions).
 type downloaderCore struct{ check.Base }
 
 func (c downloaderCore) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -28,12 +30,21 @@ func (c downloaderCore) Run(_ context.Context, in *check.Inputs, out check.Emitt
 			continue
 		}
 		anchor := run.Events[0]
-		view, err := retainedContext(in, run)
+		view, err := recordedContext(in, run)
+		var contradictions []verdict.Instance
+		if err == nil {
+			if err = view.matchHandlings(); err != nil {
+				contradictions = view.contradictions()
+			}
+		}
 		if err != nil {
 			instance := check.Undecided(requirement, anchor, verdict.ObserverScope, err.Error())
 			instance.Key = "sync-source:" + run.ID
 			instance.Evidence = append(instance.Evidence, sourceEvidence(in, run)...)
 			out.Emit(instance)
+			for _, contradiction := range contradictions {
+				out.Emit(contradiction)
+			}
 			continue
 		}
 		if !view.typed.Header.Validator || len(view.operations) == 0 {
