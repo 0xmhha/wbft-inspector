@@ -882,6 +882,14 @@ at h). The bad blocks are the node's `IMPORT_FAIL` records with
 run too. A bad block is undecided when the dump has no record after it,
 or lost records, and when the vote came after ten higher bad blocks were
 recorded (the reference keeps ten, so the record may have been dropped).
+`recorded_bad` says that the application holds a bad-block record of the
+block. A wbft node before commit 0fde65e took it from the class of the error
+instead when a finalization failed (path `sealed_locally`): an invalid block
+counted as recorded also when the application kept no record, and a temporary
+failure did not count when it left one. In a stream of such a node a verdict
+of WBFT-SEC-081 or WBFT-HDR-061 that rests on a `sealed_locally` record has
+to be compared with the application's own record; the records of the other
+paths come from the application.
 With the node's rejections (`--rejections`), chapter A-09: WBFT-APP-051
 (a node sends no PREPARE for a proposal the application found invalid):
 each received PRE-PREPARE of a rejected block whose outcome is row 13 of

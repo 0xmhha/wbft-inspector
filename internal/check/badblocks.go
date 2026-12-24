@@ -14,7 +14,11 @@ import (
 const BadRetention = 10
 
 // BadBlock is a block a node recorded as bad: its first IMPORT_FAIL
-// record of the hash with recorded_bad.
+// record of the hash with recorded_bad, which says that the application
+// holds a bad-block record of the block. A wbft node before commit 0fde65e
+// took it from the class of the error for a failed finalization (path
+// sealed_locally), so there it may differ from the application's record in
+// both directions.
 type BadBlock struct {
 	Event  *events.Event
 	At     time.Time
