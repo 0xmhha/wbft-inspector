@@ -1106,7 +1106,17 @@ unattributed lifecycle changes, failed control calls and insufficient source
 coverage stay undecided. A no-call handling has no inferred event range.
 
 Missing, coalesced, repeated or reordered handling cannot prove a pass, even
-when notification and operation counts are equal. Failed initial syncs, the
+when notification and operation counts are equal. Neither can a sync that is
+still open when the process stops. Two control calls fail in such a source
+too: a start while handling the start notification of a sync before the first
+successful one, unless the end of that sync was requested before the handling
+was recorded, and a stop while handling the start notification of a later
+sync. Each needs its exact request and the one canonical engine record of its
+kind in the range of the call. A node with `limit_first_sync_stop` makes such
+a start on purpose, and one with `pause_on_resync` such a stop, so these
+failures are undecided (`NOT_IN_BUILD`) on a node that declares the option.
+
+Failed initial syncs, the
 first successful sync and a subsequent cycle must all be exercised for complete
 branch coverage; absent branches remain `NOT_EXERCISED`. A process with no
 validator downloader cycle also stays undecided. Structured source coverage
