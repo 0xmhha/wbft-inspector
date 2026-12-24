@@ -2,10 +2,13 @@ package synccontrol
 
 import (
 	"context"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/0xmhha/wbft-inspector/internal/check"
+	"github.com/0xmhha/wbft-inspector/internal/events"
 	"github.com/0xmhha/wbft-inspector/internal/syncobs"
 	"github.com/0xmhha/wbft-inspector/internal/verdict"
 )
@@ -235,5 +238,54 @@ func TestRepeatedHandlingWithoutContradictionStaysUndecided(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { requireNoDecision(t, judge(t, inputs(t, tc.edit(startDuringFirstSync())))) })
+	}
+}
+
+// A node's declarations count only for the run that made them: an option
+// declared in one run does not hide the failure of another run, whichever
+// comes first.
+func TestSyncFailureCountsTheDeclarationsOfItsRun(t *testing.T) {
+	for _, declaredFirst := range []bool{true, false} {
+		in := &check.Inputs{Given: map[check.Kind]bool{check.Events: true, check.Frames: true, check.SyncObservations: true}}
+		root := t.TempDir()
+		var paths []string
+		for i, declared := range []bool{declaredFirst, !declaredFirst} {
+			s, run := startDuringFirstSync(), "run:"+strconv.Itoa(i)
+			if declared {
+				s.events[0]["improvements"] = []row{{"name": "limit_first_sync_stop", "source": "node"}}
+			}
+			for _, rows := range [][]row{s.events, s.frames, s.typed[:1]} {
+				for _, r := range rows {
+					r["run"] = run
+				}
+			}
+			one := inputs(t, s)
+			in.Frames = append(in.Frames, one.Frames...)
+			in.SyncObservations = append(in.SyncObservations, one.SyncObservations...)
+			paths = append(paths, filepath.Join(root, strconv.Itoa(i)+".jsonl"))
+			writeRows(t, paths[i], s.events)
+		}
+		var err error
+		if in.Events, err = events.Load(paths); err != nil {
+			t.Fatal(err)
+		}
+		undeclared := "sync:run:1:"
+		if !declaredFirst {
+			undeclared = "sync:run:0:"
+		}
+		failed, undecided := 0, 0
+		for _, i := range check.Run(context.Background(), in, map[string]bool{requirement: true}).Instances[requirement] {
+			switch {
+			case i.Verdict == verdict.Fail && strings.HasPrefix(i.Key, undeclared):
+				failed++
+			case i.Reason == verdict.NotInBuild && !strings.HasPrefix(i.Key, undeclared):
+				undecided++
+			case i.Verdict != verdict.CannotDecide || i.Reason == verdict.NotInBuild:
+				t.Errorf("declared first %v: %+v", declaredFirst, i)
+			}
+		}
+		if failed != 1 || undecided != 1 {
+			t.Errorf("declared first %v: %d failures of the run without the option and %d undecided of the run with it, want 1 and 1", declaredFirst, failed, undecided)
+		}
 	}
 }

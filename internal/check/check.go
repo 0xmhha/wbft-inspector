@@ -391,12 +391,16 @@ func eventRun(key string) (string, bool) {
 }
 
 // instanceRun returns the run of an instance key of an event or a frame
-// record ("event:<run>:<seq>", "frame:<run>:<seq>").
+// record ("event:<run>:<seq>", "frame:<run>:<seq>") or of a downloader
+// notification ("sync:<run>:<sequence>").
 func instanceRun(key string) (string, bool) {
 	if run, ok := eventRun(key); ok {
 		return run, true
 	}
 	rest, ok := strings.CutPrefix(key, "frame:")
+	if !ok {
+		rest, ok = strings.CutPrefix(key, "sync:")
+	}
 	i := strings.LastIndexByte(rest, ':')
 	if !ok || i < 0 {
 		return "", false
@@ -666,11 +670,11 @@ var nodeAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 // behaviours (see Explainer). A failure that a behaviour this build does
 // not know may explain becomes CANNOT_DECIDE and is also recorded as an
 // UndecidedFailure observation per node and requirement, so that a report
-// without decided failures still shows it. A failure of an event or a
-// frame of a run is judged by what the node declared in that run, so a
-// behaviour of one run does not hide the failures of another; any other
-// failure, and one of a run whose NODE_START the input does not hold, by
-// what the node declared in all runs.
+// without decided failures still shows it. A failure of an event, a frame
+// or a downloader notification of a run is judged by what the node declared
+// in that run, so a behaviour of one run does not hide the failures of
+// another; any other failure, and one of a run whose NODE_START the input
+// does not hold, by what the node declared in all runs.
 //
 // A node's chain rules (events.NodeInfo.Rules) change only the
 // requirements ChainRules lists, and those only at and above the rule's
