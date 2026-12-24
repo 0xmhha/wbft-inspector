@@ -1117,12 +1117,27 @@ Missing, coalesced, repeated or reordered handling cannot prove a pass, even
 when notification and operation counts are equal. Neither can a sync that is
 still open when the process stops. Two control calls fail in such a source
 too: a start while handling the start notification of a sync before the first
-successful one, unless the end of that sync was requested before the handling
-was recorded, and a stop while handling the start notification of a later
-sync. Each needs its exact request and the one canonical engine record of its
-kind in the range of the call. A node with `limit_first_sync_stop` makes such
-a start on purpose, and one with `pause_on_resync` such a stop, so these
-failures are undecided (`NOT_IN_BUILD`) on a node that declares the option.
+successful one, when the record shows that it came before the end of that
+sync, and a stop while handling the start notification of a later sync. Each
+needs its exact request and the one canonical engine record of its kind in the
+range of the call. A node with `limit_first_sync_stop` makes such a start on
+purpose, and one with `pause_on_resync` such a stop, so these failures are
+undecided (`NOT_IN_BUILD`) on a node that declares the option.
+
+A request can be recorded any time after its notification, so its position
+does not show whether a call came before or after that notification, and a
+handling can act on a later notification than the one it names. Before the
+first successful sync, a start while handling a start notification therefore
+fails only when no end of that sync was notified in the process, or when the
+sync succeeded with a head that the core did not have yet: the first
+`ROUND_ENTER` record of that engine run enters a height that is not above the
+head of the completion, and no `NEW_HEAD` record before the start has the
+number of that head or a higher one. The end of a failed sync names no head,
+so such a start stays undecided. In the same way, a stop while handling the
+end of a failed sync fails only when no other sync was notified afterwards.
+These rules apply to one handling for each notification as well. A stop after
+the first successful sync needs no such evidence: its notification came after
+the success, and the handling after its notification.
 
 Failed initial syncs, the
 first successful sync and a subsequent cycle must all be exercised for complete
