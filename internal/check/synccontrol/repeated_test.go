@@ -199,6 +199,32 @@ func TestContradictingControlCallFails(t *testing.T) {
 	}
 }
 
+// A node lists limit_first_sync_stop with source node, and with source app
+// too when its application reports its own part. The start after the limit is
+// one undecided failure with both entries and with either of them alone.
+func TestOptionDeclaredByNodeAndApplicationCountsOnce(t *testing.T) {
+	for _, sources := range [][]string{{"node", "app"}, {"node"}, {"app"}} {
+		s := startDuringFirstSync()
+		var list []row
+		for _, source := range sources {
+			list = append(list, row{"name": "limit_first_sync_stop", "source": source})
+		}
+		s.events[0]["improvements"] = list
+		undecided := 0
+		for _, i := range judgeAll(t, s) {
+			if i.Verdict != verdict.CannotDecide {
+				t.Errorf("sources %q: %+v", sources, i)
+			}
+			if i.Reason == verdict.NotInBuild {
+				undecided++
+			}
+		}
+		if undecided != 1 {
+			t.Errorf("sources %q: %d failures undecided for the option, want 1", sources, undecided)
+		}
+	}
+}
+
 // Without a call that contradicts the requirement a repeated handling
 // decides nothing.
 func TestRepeatedHandlingWithoutContradictionStaysUndecided(t *testing.T) {
