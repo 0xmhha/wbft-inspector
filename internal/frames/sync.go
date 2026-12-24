@@ -47,10 +47,11 @@ type SyncControl struct {
 }
 
 // syncTraceVersionKnown reports whether this reader knows a declared sync
-// trace version: 1, or 2, which a node with pause_on_resync declares. The
-// journal records of version 2 may also carry the gap the application
-// reported and the reason and limits of a pause; the exported sync controls
-// carry none of them, so both versions are read alike.
+// trace version: 1, or 2, which a node with pause_on_resync or
+// limit_first_sync_stop declares. The journal records of version 2 may also
+// carry the gap the application reported and the reason and limits of a stop
+// or start those options control; the exported sync controls carry none of
+// them, so both versions are read alike.
 func syncTraceVersionKnown(version string) bool { return version == "1" || version == "2" }
 
 func syncTraceValid(t *SyncTrace) bool {

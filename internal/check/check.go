@@ -588,6 +588,11 @@ var PublicBehaviours = map[string][]string{
 	// that reports a gap of at least a minimum, where SNET-SYNC-030 stops it
 	// only before the first synchronisation completed.
 	"pause_on_resync": {"SNET-SYNC-030"},
+	// The stop before the first successful synchronisation ends after a
+	// limit without progress, and no synchronisation stops the core again
+	// until one succeeded, where SNET-SYNC-030 stops it for as long as each
+	// of these synchronisations runs.
+	"limit_first_sync_stop": {"SNET-SYNC-030"},
 	// A received message whose outer signature has a high S is ignored
 	// (prefilter, reason high_s), where WBFT-CRYPTO-014 accepts it and
 	// WBFT-MSG-003 takes its sender from the recovery. The equivocation

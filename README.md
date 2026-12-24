@@ -236,9 +236,9 @@ dump as errors.
 
 Recorded application sync sources use `sync_trace` version 1 or 2 and
 `sync_control` notifications and handling records. A node with
-`pause_on_resync` declares version 2; its exported handling records carry
-the same fields as those of version 1, and a later version is refused. A
-snapshot declaration
+`pause_on_resync` or `limit_first_sync_stop` declares version 2; its
+exported handling records carry the same fields as those of version 1, and
+a later version is refused. A snapshot declaration
 can share the scheduler or cache declaration row. The reader checks closed
 metadata, snapshot counts, logical request and handling identities, and the
 exact journal sequence, segment and offset of a retained original request.
@@ -323,6 +323,7 @@ requirements:
 | `advance_on_commit_header_failure` | WBFT-SM-049, WBFT-SM-050, WBFT-SM-051 |
 | `disconnect_invalid_signers` | WBFT-NET-044 |
 | `pause_on_resync` | SNET-SYNC-030 |
+| `limit_first_sync_stop` | SNET-SYNC-030 |
 | `require_low_s_messages` | WBFT-CRYPTO-014, WBFT-MSG-003, WBFT-SEC-041 |
 | `require_canonical_round_changes` | WBFT-MSG-032, WBFT-ENC-090 |
 | `ignore_local_bad_blocks` | WBFT-HDR-061, WBFT-SEC-081, WBFT-APP-100, WBFT-SM-024 |
