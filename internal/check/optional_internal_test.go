@@ -58,6 +58,10 @@ func TestPublicOnly(t *testing.T) {
 		// first one, which SNET-SYNC-030 forbids.
 		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-030", true, true},
 		{events.NodeInfo{Behaviours: append(defaults, "pause_on_resync")}, "SNET-SYNC-031", true, false},
+		// limit_first_sync_stop starts the core during a synchronisation
+		// before the first successful one, which SNET-SYNC-030 forbids.
+		{events.NodeInfo{Behaviours: append(defaults, "limit_first_sync_stop")}, "SNET-SYNC-030", true, true},
+		{events.NodeInfo{Behaviours: append(defaults, "limit_first_sync_stop")}, "SNET-SYNC-031", true, false},
 		// require_low_s_messages ignores a received message whose outer
 		// signature has a high S, which WBFT-CRYPTO-014 accepts.
 		{events.NodeInfo{Behaviours: append(defaults, "require_low_s_messages")}, "WBFT-CRYPTO-014", true, true},

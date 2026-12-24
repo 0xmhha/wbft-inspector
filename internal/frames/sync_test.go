@@ -88,9 +88,10 @@ func TestSyncTraceKeepsIncompleteAndRejectsWrongCursorSemantics(t *testing.T) {
 	if err != nil || trace.Complete == nil || *trace.Complete {
 		t.Fatal("incomplete source hidden", trace, err)
 	}
-	// Version 2 is the trace of a node with pause_on_resync. Its journal
-	// records may carry the gap fields, which the exported sync controls do
-	// not, so a version 2 source reads as version 1.
+	// Version 2 is the trace of a node with pause_on_resync or
+	// limit_first_sync_stop. Its journal records may carry the gap fields,
+	// which the exported sync controls do not, so a version 2 source reads
+	// as version 1.
 	for _, version := range []string{"1", "2"} {
 		trace, err := decodeSyncTrace([]byte(strings.Replace(raw, `"version":"1"`, `"version":"`+version+`"`, 1)))
 		if err != nil || trace.Version != version {

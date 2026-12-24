@@ -3,7 +3,7 @@ module github.com/0xmhha/wbft-inspector/test/e2e
 go 1.26.8
 
 require (
-	github.com/0xmhha/wbft v0.0.0-20261219100204-d53aa88c99ac
+	github.com/0xmhha/wbft v0.0.0-20261224020759-2aa4ef44fdef
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 
