@@ -44,6 +44,9 @@ func TestRecover(t *testing.T) {
 	rn := append([]byte(nil), high...)
 	n.FillBytes(rn[:32])
 	bad["R = n"] = rn
+	off := append([]byte(nil), high...)
+	big.NewInt(5).FillBytes(off[:32])
+	bad["no point with x = R"] = off
 	zero := append([]byte(nil), high...)
 	clear(zero[32:64])
 	bad["S = 0"] = zero
@@ -112,7 +115,7 @@ func TestRecoverKeepsResults(t *testing.T) {
 			}
 		}
 	}
-	// A recovery makes thousands of allocations.
+	// A recovery makes tens of allocations.
 	if a := testing.AllocsPerRun(10, func() { _, _ = Recover(hash, sig) }); a > 5 {
 		t.Errorf("a signature seen before is recovered again: %v allocations", a)
 	}
