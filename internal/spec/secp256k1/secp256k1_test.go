@@ -2,6 +2,7 @@ package secp256k1
 
 import (
 	"encoding/hex"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -91,13 +92,39 @@ func TestSpecVectors(t *testing.T) {
 	t.Logf("%d cases", len(cases))
 }
 
+// TestRecoverKeepsResults: Recover computes the signer of a signature once,
+// and answers for the hash and the signature it is asked for.
+func TestRecoverKeepsResults(t *testing.T) {
+	hash := keccak.Sum256([]byte("kept"))
+	sig := unhex(t, "20a777b74c9e9838257309f91fd348d53485fb0bedbdcabf4a41faeb17b8ce359ae7d0420b2d1958096b6e1cafac4ccccaab8aa87851f35dcb773bd0e282cbc501")
+	other := append([]byte(nil), sig...)
+	other[64] ^= 1
+	bad := append([]byte(nil), sig...)
+	clear(bad[:32])
+	for range 2 {
+		for name, c := range map[string]struct {
+			hash [32]byte
+			sig  []byte
+		}{"signature": {hash, sig}, "other V": {hash, other}, "other hash": {keccak.Sum256([]byte("wbft")), sig}, "R = 0": {hash, bad}} {
+			want, wantErr := recoverSigner(c.hash, c.sig)
+			if got, err := Recover(c.hash, c.sig); got != want || !errors.Is(err, wantErr) {
+				t.Errorf("%s: %x %v, want %x %v", name, got, err, want, wantErr)
+			}
+		}
+	}
+	// A recovery makes thousands of allocations.
+	if a := testing.AllocsPerRun(10, func() { _, _ = Recover(hash, sig) }); a > 5 {
+		t.Errorf("a signature seen before is recovered again: %v allocations", a)
+	}
+}
+
 // BenchmarkRecover measures one recovery; a frame dump of a run holds
 // thousands of received frames.
 func BenchmarkRecover(b *testing.B) {
 	hash := keccak.Sum256([]byte("wbft"))
 	sig, _ := hex.DecodeString("20a777b74c9e9838257309f91fd348d53485fb0bedbdcabf4a41faeb17b8ce359ae7d0420b2d1958096b6e1cafac4ccccaab8aa87851f35dcb773bd0e282cbc501")
 	for b.Loop() {
-		if _, err := Recover(hash, sig); err != nil {
+		if _, err := recoverSigner(hash, sig); err != nil {
 			b.Fatal(err)
 		}
 	}

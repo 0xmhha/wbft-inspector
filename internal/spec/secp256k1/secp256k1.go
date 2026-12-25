@@ -9,6 +9,7 @@ package secp256k1
 import (
 	"errors"
 	"math/big"
+	"sync"
 
 	"github.com/0xmhha/wbft-inspector/internal/spec/keccak"
 )
@@ -115,11 +116,44 @@ func (a point) affine() (x, y *big.Int) {
 	return mul(a.x, zi2), mul(a.y, mul(zi2, zi))
 }
 
+// signature is an argument of Recover, and signer its result.
+type (
+	signature struct {
+		hash [32]byte
+		sig  [65]byte
+	}
+	signer struct {
+		addr [20]byte
+		err  error
+	}
+)
+
+// recovered keeps the results of Recover (signature -> signer).
+var recovered sync.Map
+
 // Recover returns the address (the last 20 bytes of keccak256 of the
 // uncompressed public key without its prefix) that signed hash with sig.
+//
+// The result of each signature is kept for the life of the process, about
+// 200 bytes: a recovery takes milliseconds, every node of a run holds the
+// same messages, and every checker of frames reads them again.
 func Recover(hash [32]byte, sig []byte) ([20]byte, error) {
+	if len(sig) != 65 {
+		return [20]byte{}, ErrInvalidSignature
+	}
+	k := signature{hash, [65]byte(sig)}
+	if v, ok := recovered.Load(k); ok {
+		return v.(signer).addr, v.(signer).err
+	}
+	addr, err := recoverSigner(hash, sig)
+	recovered.Store(k, signer{addr, err})
+	return addr, err
+}
+
+// recoverSigner computes Recover for a signature of 65 bytes.
+func recoverSigner(hash [32]byte, sig []byte) ([20]byte, error) {
 	var addr [20]byte
-	if len(sig) != 65 || sig[64] >= 4 {
+	if sig[64] >= 4 {
 		return addr, ErrInvalidSignature
 	}
 	r := new(big.Int).SetBytes(sig[:32])
