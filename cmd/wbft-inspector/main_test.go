@@ -98,7 +98,7 @@ func TestRequireDecided(t *testing.T) {
 	if err := os.WriteFile(f, []byte("# scenario list\nWBFT-SM-011\nWBFT-TIMER-017\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, r, _ := runCLI(t, "check", "--events", testdata("events"), "--chain-config", testdata("chain-config.json"), "--require-decided", f)
+	code, r, stderr := runCLI(t, "check", "--events", testdata("events"), "--chain-config", testdata("chain-config.json"), "--require-decided", f)
 	if code != report.ExitCoverage || r.Summary.ExitCode != report.ExitCoverage {
 		t.Fatalf("exit %d, want %d", code, report.ExitCoverage)
 	}
@@ -110,6 +110,9 @@ func TestRequireDecided(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("errors %v do not name WBFT-TIMER-017", r.Errors)
+	}
+	if !strings.Contains(stderr, "check: WBFT-TIMER-017: required to be decided, verdict CANNOT_DECIDE (NOT_EXERCISED)\n") {
+		t.Errorf("output %q does not name WBFT-TIMER-017", stderr)
 	}
 }
 

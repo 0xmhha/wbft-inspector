@@ -341,6 +341,31 @@ const (
 	ExitInternal   = 70
 )
 
+// undecided says why a requirement that must be decided is not, and names
+// its undecided instances as far as the result holds them.
+func undecided(r Result) []string {
+	msg := r.Requirement + ": required to be decided, verdict " + r.Verdict
+	if r.Reason != nil && r.Reason.Code != "" {
+		msg += " (" + r.Reason.Code + ")"
+	}
+	n := r.Coverage.CannotDecide
+	if n > 0 {
+		msg += fmt.Sprintf(", %d of %d instances undecided", n, r.Coverage.Instances)
+	}
+	out := []string{msg}
+	for _, x := range r.UndecidedSamples {
+		msg := r.Requirement + ": undecided " + x.Instance
+		if x.Node != "" {
+			msg += " of node " + x.Node
+		}
+		out = append(out, fmt.Sprintf("%s (%s): %s", msg, x.Reason, x.Message))
+	}
+	if more := n - len(r.UndecidedSamples); more > 0 {
+		out = append(out, fmt.Sprintf("%s: %d more undecided", r.Requirement, more))
+	}
+	return out
+}
+
 // Summarize fills the summary and returns the exit code of the verdicts
 // and the coverage policy. byNode are the per-node instance lists.
 func Summarize(results []Result, entries []Entry, p Policy) (Summary, []string) {
@@ -388,7 +413,7 @@ func Summarize(results []Result, entries []Entry, p Policy) (Summary, []string) 
 		case !ok:
 			problems = append(problems, id+": required to be decided but not in the report")
 		case r.Verdict != string(verdict.Pass) && r.Verdict != string(verdict.Fail):
-			problems = append(problems, id+": required to be decided, verdict "+r.Verdict)
+			problems = append(problems, undecided(r)...)
 		}
 	}
 	// Per-node verdicts: aggregate the instances of each node separately.
