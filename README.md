@@ -1177,6 +1177,8 @@ is not evidence that a peer PRE-PREPARE or physical frame was received.
 Checks that require received-proposal rejections keep their existing scope.
 The `round_proposal` timer and its snapshot-unavailable health condition
 are local observations, without implying execution or network validity.
+The same holds for the `validator_start` timer of a node that waits for the
+validator set of its next height (`defer_validator_start`).
 
 
 For an explicit positive `consensusRules.blsRandao` activation, the canonical
