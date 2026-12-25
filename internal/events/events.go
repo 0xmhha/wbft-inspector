@@ -22,7 +22,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // FormatVersion is the event format this package reads.
@@ -87,11 +89,32 @@ type Event struct {
 
 // Str returns a string field, or "".
 func (e *Event) Str(k string) string {
+	raw := e.F[k]
+	if s, ok := plainString(raw); ok {
+		return s
+	}
 	var s string
-	if raw, ok := e.F[k]; ok {
+	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &s)
 	}
 	return s
+}
+
+// plainString returns the value of a JSON string of ASCII characters
+// without escapes, as almost every string field is. Checkers read the
+// fields of all events of a run many times, and this takes a small part of
+// the time of json.Unmarshal.
+func plainString(raw []byte) (string, bool) {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return "", false
+	}
+	raw = raw[1 : len(raw)-1]
+	for _, c := range raw {
+		if c < ' ' || c >= utf8.RuneSelf || c == '\\' || c == '"' {
+			return "", false
+		}
+	}
+	return string(raw), true
 }
 
 // Int returns an integer field.
@@ -99,6 +122,10 @@ func (e *Event) Int(k string) (int64, bool) {
 	raw, ok := e.F[k]
 	if !ok {
 		return 0, false
+	}
+	if len(raw) > 0 && (raw[0] == '-' || '0' <= raw[0] && raw[0] <= '9') {
+		v, err := strconv.ParseInt(string(raw), 10, 64) // as json.Number.Int64
+		return v, err == nil
 	}
 	var n json.Number
 	d := json.NewDecoder(bytes.NewReader(raw))
