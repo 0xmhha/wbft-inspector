@@ -49,6 +49,30 @@ not json
 	}
 }
 
+// TestApplicationRecords: an application module of the node owns the kinds
+// of its records (src "app"). They are no unknown part of the vocabulary,
+// and their seq numbers belong to the run.
+func TestApplicationRecords(t *testing.T) {
+	rec := func(seq, kind, more string) string {
+		return `{"v":1,"node":"0xaa","run":"r1","seq":` + seq + `,"t_wall":"2023-01-01T00:00:00Z","t_mono_ns":` + seq + `,"kind":"` + kind + `"` + more + "}\n"
+	}
+	p := filepath.Join(t.TempDir(), "e.jsonl")
+	lines := rec("0", "NODE_START", "") + rec("1", "ACCOUNT_CREATED", `,"src":"app","number":"3"`) + rec("2", "NEW_THING", "") + rec("3", "NEW_THING", `,"src":"node"`) + rec("4", "STATE", "")
+	if err := os.WriteFile(p, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load([]string{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Errors) != 0 || len(s.UnknownKinds) != 1 || s.UnknownKinds["NEW_THING"] != 2 {
+		t.Errorf("errors %v, unknown kinds %v; want NEW_THING twice", s.Errors, s.UnknownKinds)
+	}
+	if len(s.Runs) != 1 || len(s.Runs[0].Events) != 5 || s.Runs[0].Events[1].Kind != "ACCOUNT_CREATED" {
+		t.Errorf("runs %+v", s.Runs)
+	}
+}
+
 // TestDropped: a dropped record that matches a seq gap marks the gap lost
 // without an error, one after the last record marks the records lost at
 // the end, and a gap without a dropped record, a dropped record that fits
