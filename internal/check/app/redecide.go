@@ -28,13 +28,16 @@ const reqNoRedecide = "WBFT-APP-100"
 // height h of a run, at its first such record. The records after it are
 // read until the height ends (a NEW_HEAD at h or above) or the run ends:
 //
-//   - FINALIZE_HANDOVER of X at h, or NEW_HEAD of X at h: FAIL, the block
-//     was decided again or became the head;
+//   - FINALIZE_HANDOVER of X at h, the block was decided again: see again;
+//   - NEW_HEAD of X at h: consensus did not decide the block again, the
+//     node got it from its peers. Undecided (OBSERVER_SCOPE) when the node
+//     had recorded X as bad: such a record can have a cause of the node (its
+//     clock, a state it did not have), and the stream does not show it;
 //   - the first ROUND_ENTER at h above the round of the failure: PASS when
 //     its cause is timeout or f_plus_one (the round timer, or the F+1 rule
 //     after the peers' timers), FAIL when it is finalize_fail (a round
 //     change on the failure itself, not by the round timer);
-//   - the height ending with another block before such a round: PASS;
+//   - the height ending before such a round: PASS;
 //   - the run ending first: undecided (MISSING_DATA).
 //
 // The round of the failure is that of the last ROUND_ENTER at h before the
@@ -79,21 +82,27 @@ func (c noRedecideBadBlock) judge(r *events.Run, i int, e *events.Event) verdict
 		}
 	}
 	var next *events.Event // the first ROUND_ENTER at h above round
-	for _, f := range r.Events[i+1:] {
+	for j := i + 1; j < len(r.Events); j++ {
+		f := r.Events[j]
 		switch f.Kind {
 		case "FINALIZE_HANDOVER":
 			if f.Str("number") == h && strings.ToLower(f.Str("hash")) == x {
-				return check.Fail(reqNoRedecide, e, what+"; consensus decided it again at the same height", f)
+				return c.again(r, j, e, h, x, what)
 			}
 		case "NEW_HEAD":
 			if check.Cmp(f.Str("number"), h) < 0 {
 				continue
 			}
+			ended := "another block"
 			if f.Str("number") == h && strings.ToLower(f.Str("hash")) == x {
-				return check.Fail(reqNoRedecide, e, what+"; it became the head", f)
+				if bad := recordedBad(r, j, x); bad != nil {
+					return check.Undecided(reqNoRedecide, e, verdict.ObserverScope, what+
+						"; it became the head without a second decision, although the node had recorded it as bad (the record may have a cause of the node)", bad, f)
+				}
+				ended = "this block, without a second decision,"
 			}
 			if next == nil {
-				return check.Pass(reqNoRedecide, e, what+"; the height ended with another block before a round change", f)
+				return check.Pass(reqNoRedecide, e, what+"; the height ended with "+ended+" before a round change", f)
 			}
 			return c.continued(e, next, what)
 		case "ROUND_ENTER":
@@ -106,6 +115,55 @@ func (c noRedecideBadBlock) judge(r *events.Run, i int, e *events.Event) verdict
 		return c.continued(e, next, what)
 	}
 	return check.Undecided(reqNoRedecide, e, verdict.MissingData, what+"; the run ends before the height continues")
+}
+
+// again judges the second decision j of block x at height h. What keeps a
+// node from deciding a block again is its bad-block record: the node then
+// rejects a proposal of the block and releases its lock on it (A-09 5.3,
+// WBFT-HDR-061, WBFT-SM-024). So the decision fails the requirement only
+// when the node accepted the block's proposal after it had recorded the
+// block as bad. It is undecided
+//
+//   - without such a record (OBSERVER_SCOPE): a failure of the node, not of
+//     the block, leaves none (WBFT-APP-090), and the node keeps its lock;
+//   - when the node accepted the proposal before the record
+//     (OBSERVER_SCOPE): an import slower than the round timer fails after
+//     the next round proposed the block again;
+//   - when the stream does not show the acceptance (MISSING_DATA).
+func (c noRedecideBadBlock) again(r *events.Run, j int, e *events.Event, h, x, what string) verdict.Instance {
+	f := r.Events[j]
+	what += "; consensus decided it again at the same height"
+	bad := recordedBad(r, j, x)
+	if bad == nil {
+		return check.Undecided(reqNoRedecide, e, verdict.ObserverScope, what+", but the node did not record it as bad (the failure may have a cause of the node)", f)
+	}
+	for k := j - 1; k >= 0; k-- {
+		a := r.Events[k]
+		if a.Kind != "PREPREPARE_ACCEPT" || a.View == nil || a.View.Seq != h || strings.ToLower(a.Str("digest")) != x {
+			continue
+		}
+		// The time of a step's records is the start of the step, so a step
+		// that began before the bad-block record checked the block before it.
+		if a.Seq < bad.Seq || a.TMono < bad.TMono {
+			return check.Undecided(reqNoRedecide, e, verdict.ObserverScope, what+", but the node had accepted it before it recorded the block as bad", a, bad, f)
+		}
+		return check.Fail(reqNoRedecide, e, what+", after it recorded the block as bad", bad, a, f)
+	}
+	return check.Undecided(reqNoRedecide, e, verdict.MissingData, what+", but the stream has no acceptance of its proposal", bad, f)
+}
+
+// recordedBad returns the first record before record j of the run that
+// says the node holds a bad-block record of block x, or nil.
+func recordedBad(r *events.Run, j int, x string) *events.Event {
+	for _, e := range r.Events[:j] {
+		if e.Kind != "IMPORT_FAIL" || strings.ToLower(e.Str("hash")) != x {
+			continue
+		}
+		if b, _ := e.Bool("recorded_bad"); b {
+			return e
+		}
+	}
+	return nil
 }
 
 // continued judges the first round change at the height after the failure.

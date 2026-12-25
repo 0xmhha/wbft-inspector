@@ -923,12 +923,15 @@ From the event stream alone, chapter A-09: WBFT-APP-100 (after a finalized
 block fails import, consensus does not decide it again at the same height
 and goes on through a ROUND-CHANGE started by its round timer). The
 failure is an `IMPORT_FAIL` with path `sealed_locally` or a
-`COMMIT_RESULT` with `ok` false. It fails when the block is decided again
-(`FINALIZE_HANDOVER`) or becomes the head. It also fails when the next
-round of the height is entered with cause `finalize_fail`. It passes when
-that round comes by `timeout` or `f_plus_one`, or when the height ends with
-another block. The wbft simulator records neither failure record, so its
-streams do not exercise it.
+`COMMIT_RESULT` with `ok` false. It fails when the node had recorded the block
+as bad (`recorded_bad`), accepted its proposal after that and decided it again
+(`FINALIZE_HANDOVER`). It also fails when the next round of the height is
+entered with cause `finalize_fail`. It passes when that round comes by
+`timeout` or `f_plus_one`, or when the height ends before. A second decision
+is undecided when the node had no bad-block record of the block (a failure of
+the node, not of the block, leaves none), or had accepted the proposal before
+the record (an import slower than the round timer). A block that was recorded
+as bad and became the head without a second decision is undecided too.
 
 `wbft-inspector catalog list` prints the current state.
 
