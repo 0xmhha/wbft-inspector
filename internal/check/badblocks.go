@@ -59,6 +59,18 @@ func BadBlocks(in *Inputs) (map[string][]*BadBlock, []string) {
 	return bad, nodes
 }
 
+// Before reports whether what record e of the node tells came before the
+// node recorded b as bad. The records of a core step carry the time of the
+// start of the step, so a step that began before b's record and wrote e
+// after it counts as before: it read the bad-block records at its start.
+func (b *BadBlock) Before(e *events.Event) bool {
+	if e.Run == b.Event.Run {
+		return e.Seq < b.Event.Seq || e.TMono < b.Event.TMono
+	}
+	at, err := time.Parse(time.RFC3339Nano, e.TWall)
+	return err == nil && at.Before(b.At)
+}
+
 // Lapsed reports whether, by time t, the node had recorded BadRetention bad
 // blocks above b's height, so that b's record may have been dropped.
 func (b *BadBlock) Lapsed(all []*BadBlock, t time.Time) bool {

@@ -879,9 +879,12 @@ Also with the event stream, chapter A-10: WBFT-SEC-081 (after a node
 records a block at height h as bad, it sends no PREPARE or COMMIT for it
 at h). The bad blocks are the node's `IMPORT_FAIL` records with
 `recorded_bad`. A vote for one sent after its record fails, in any later
-run too. A bad block is undecided when the dump has no record after it,
-or lost records, and when the vote came after ten higher bad blocks were
-recorded (the reference keeps ten, so the record may have been dropped).
+run too, when the node also accepted the proposal of the vote's view after
+the record. A bad block is undecided when the dump has no record after it,
+or lost records, when the vote came after ten higher bad blocks were
+recorded (the reference keeps ten, so the record may have been dropped),
+and when the node had accepted the proposal before the record: an import
+slower than the round timer can fail between the two.
 `recorded_bad` says that the application holds a bad-block record of the
 block. A wbft node before commit 0fde65e took it from the class of the error
 instead when a finalization failed (path `sealed_locally`): an invalid block
