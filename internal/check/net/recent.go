@@ -59,7 +59,7 @@ type use struct {
 func (c peerCacheBeforeKnown) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
 	for _, d := range in.Frames {
 		for _, recs := range check.FrameRuns(d) {
-			var uses []use
+			us := newCacheUses()
 			for _, r := range recs {
 				if r.Peer == nil || r.DedupKey == "" || (r.Type != "frame" && r.Type != "send_suppressed") {
 					continue
@@ -67,32 +67,48 @@ func (c peerCacheBeforeKnown) Run(_ context.Context, in *check.Inputs, out check
 				peer, key := *r.Peer, r.DedupKey
 				checked := r.Type == "frame" && r.Dir == "in" && r.Dedup != nil && r.Dedup.PeerRecentHit != nil
 				sent := r.Type == "frame" && r.Dir == "out"
-				i := lastUse(uses, peer, key)
+				i := us.last(peer, key)
 				switch {
-				case i >= 0 && uses[i].entry && uses[i].pending && sent:
-					uses[i].pending = false // the send the hit came from
-				case i >= 0 && uses[i].entry:
-					judge(r, peer, checked, uses[i+1:], key, out)
+				case i >= 0 && us.all[i].entry && us.all[i].pending && sent:
+					us.all[i].pending = false // the send the hit came from
+				case i >= 0 && us.all[i].entry:
+					judge(r, peer, checked, us.all[i+1:], key, out)
 				}
 				u := use{peer: peer, key: key, entry: checked, adds: checked || sent}
 				// A send still unrecorded keeps explaining the hits of
 				// later receipts of the key.
-				u.pending = checked && *r.Dedup.PeerRecentHit && (i < 0 || uses[i].entry && uses[i].pending)
-				uses = append(uses, u)
+				u.pending = checked && *r.Dedup.PeerRecentHit && (i < 0 || us.all[i].entry && us.all[i].pending)
+				us.add(u)
 			}
 		}
 	}
 	return nil
 }
 
-// lastUse returns the last use that added key to peer's cache: a
+// cacheUses are the uses of the recent caches in a run, in order. added
+// indexes the last one that added a key to a peer's cache: a run holds
+// hundreds of thousands of uses, and most keys are looked up once without
+// one before.
+type cacheUses struct {
+	all   []use
+	added map[[2]string]int // peer, key
+}
+
+func newCacheUses() *cacheUses { return &cacheUses{added: map[[2]string]int{}} }
+
+func (c *cacheUses) add(u use) {
+	if u.adds {
+		c.added[[2]string{u.peer, u.key}] = len(c.all)
+	}
+	c.all = append(c.all, u)
+}
+
+// last returns the last use that added key to peer's cache, or -1: a
 // suppressed send only looks it up, and an unchecked receipt does not
 // touch the cache.
-func lastUse(uses []use, peer, key string) int {
-	for i := len(uses) - 1; i >= 0; i-- {
-		if u := uses[i]; u.adds && u.peer == peer && u.key == key {
-			return i
-		}
+func (c *cacheUses) last(peer, key string) int {
+	if i, ok := c.added[[2]string{peer, key}]; ok {
+		return i
 	}
 	return -1
 }
