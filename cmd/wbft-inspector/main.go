@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/0xmhha/wbft-inspector/internal/buildinfo"
@@ -42,7 +43,20 @@ Commands:
 Run "wbft-inspector <command> -h" for the flags of a command.
 `
 
+// gcPercent is the garbage that may gather next to the records, in percent
+// of them. A check keeps all records of a run, which can be gigabytes, and
+// the default of 100 doubles that.
+const gcPercent = 50
+
+// limitGarbage sets gcPercent unless the environment sets GOGC.
+func limitGarbage() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(gcPercent)
+	}
+}
+
 func main() {
+	limitGarbage()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

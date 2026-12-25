@@ -113,6 +113,11 @@ wbft-inspector check --events events/ --chain-config genesis.json --out report.j
 - `--fail-on` (default `critical,high,medium`), `--clock-model`,
   `--sched-ms`, `--margin-ms`: see `wbft-inspector check -h`.
 
+A check keeps all records in memory: 4.5 GB for 466,000 events and 1.3
+million frame records. Garbage may grow to half the size of the records, and
+not to their full size as is the default of Go. The environment variable
+`GOGC` changes this.
+
 Every requirement gets one verdict. A checker decides each instance of a
 requirement (a timer, a message, a view change), and the instances give the
 verdict:
