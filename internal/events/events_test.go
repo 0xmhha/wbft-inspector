@@ -1,6 +1,7 @@
 package events
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -70,6 +71,38 @@ func TestApplicationRecords(t *testing.T) {
 	}
 	if len(s.Runs) != 1 || len(s.Runs[0].Events) != 5 || s.Runs[0].Events[1].Kind != "ACCOUNT_CREATED" {
 		t.Errorf("runs %+v", s.Runs)
+	}
+}
+
+// TestFieldValues: Str and Int return what encoding/json decodes, and read
+// a plain value without its decoder.
+func TestFieldValues(t *testing.T) {
+	for _, raw := range []string{`"a"`, `""`, `"0x1f"`, `"PRE-PREPARE sent"`, `"a\"b"`, `"a\\"`, `"\u0041"`, `"\n"`, "\"a\nb\"", `"é"`, "\"\xff\"", "\"\x7f\"",
+		`5`, `0`, `-1`, `-0`, `1.5`, `1e3`, `9223372036854775807`, `9223372036854775808`, `-9223372036854775808`, `-9223372036854775809`,
+		`"5"`, `"-5"`, `"x5"`, `null`, `true`, `{"a":1}`, `["a"]`, `[5]`, ``} {
+		e := &Event{F: map[string]json.RawMessage{"k": json.RawMessage(raw)}}
+		var s string
+		_ = json.Unmarshal([]byte(raw), &s)
+		if got := e.Str("k"); got != s {
+			t.Errorf("Str of %s: %q, want %q", raw, got, s)
+		}
+		var n json.Number
+		var v int64
+		ok := json.Unmarshal([]byte(raw), &n) == nil
+		if ok {
+			x, err := n.Int64()
+			v, ok = x, err == nil
+		}
+		if got, gotOK := e.Int("k"); gotOK != ok || got != v {
+			t.Errorf("Int of %s: %d %v, want %d %v", raw, got, gotOK, v, ok)
+		}
+	}
+	e := &Event{F: map[string]json.RawMessage{"s": json.RawMessage(`"broadcast"`), "n": json.RawMessage(`17`)}}
+	if n := testing.AllocsPerRun(100, func() { e.Str("s"); e.Int("n") }); n > 1 {
+		t.Errorf("%v allocations for a plain string and a plain number, want one for the string", n)
+	}
+	if v, ok := e.Int("none"); v != 0 || ok || e.Str("none") != "" {
+		t.Error("a missing field has a value")
 	}
 }
 
