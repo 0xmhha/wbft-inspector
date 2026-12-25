@@ -68,7 +68,7 @@ func (c retryRC) Run(_ context.Context, in *check.Inputs, out check.Emitter) err
 				out.Emit(check.MissingSend("WBFT-TIMER-021", e, s, member, st.View.Seq, what))
 			case arm == nil:
 				out.Emit(check.Pass("WBFT-SM-077", e, "ROUND-CHANGE re-sent", send))
-				out.Emit(check.Fail("WBFT-TIMER-021", e, "ROUND-CHANGE re-sent without re-arming the retry timer", send))
+				out.Emit(check.Missing("WBFT-TIMER-021", e, s, "ROUND-CHANGE re-sent without re-arming the retry timer", send))
 			default:
 				out.Emit(check.Pass("WBFT-SM-077", e, "ROUND-CHANGE re-sent", send))
 				out.Emit(check.Pass("WBFT-TIMER-021", e, fmt.Sprintf("ROUND-CHANGE re-sent for round %s, retry timer re-armed", target), send, arm))

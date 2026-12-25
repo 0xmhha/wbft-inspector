@@ -171,6 +171,22 @@ func (s Step) FollowedByStop() bool {
 	return false
 }
 
+// CutShort reports whether the records of the run can end inside the step:
+// no record of another step and no ENGINE_STOP follows. A process that was
+// killed leaves such a step, and so does one that still runs.
+func (s Step) CutShort() bool {
+	last := s.Last()
+	if last < 0 {
+		return false
+	}
+	for _, e := range s.Run.Events[last+1:] {
+		if e.Step != nil || e.Kind == "ENGINE_STOP" {
+			return false
+		}
+	}
+	return true
+}
+
 // Cmp compares two decimal strings as integers (-1, 0, 1); malformed
 // values compare as 0.
 func Cmp(a, b string) int {
@@ -300,9 +316,20 @@ func (m Member) In(r *events.Run, seq string) bool {
 	return m[[3]string{r.Node, r.ID, seq}]
 }
 
+// Missing returns the instance for a record that the rest of a step should
+// contain but does not: undecided when the records can end inside the step,
+// and a failure otherwise.
+func Missing(req string, e *events.Event, s Step, msg string, more ...*events.Event) verdict.Instance {
+	if s.CutShort() {
+		return Undecided(req, e, verdict.MissingData, msg+", but the records of the run end in this step", more...)
+	}
+	return Fail(req, e, msg, more...)
+}
+
 // MissingSend returns the instance for an own message that a step should
-// contain but does not: undecided when the signer refused or when the node
-// was not seen to be a validator in the sequence, and a failure otherwise.
+// contain but does not: undecided when the signer refused, when the node
+// was not seen to be a validator in the sequence or when the records can end
+// inside the step, and a failure otherwise.
 func MissingSend(req string, e *events.Event, s Step, m Member, seq, what string, more ...*events.Event) verdict.Instance {
 	switch {
 	case s.Refused():
@@ -310,7 +337,7 @@ func MissingSend(req string, e *events.Event, s Step, m Member, seq, what string
 	case !m.In(s.Run, seq):
 		return Undecided(req, e, verdict.ObserverScope, "no "+what+" send recorded and the node sent no own message in sequence "+seq+" (it may not be a validator)", more...)
 	}
-	return Fail(req, e, "no "+what+" sent", more...)
+	return Missing(req, e, s, "no "+what+" sent", more...)
 }
 
 // FramePointer returns the evidence pointer of a frame dump record.

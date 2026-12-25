@@ -54,7 +54,12 @@ func watchdogTrace(t *testing.T, late bool, options ...string) []rec {
 	rearm["t_mono_ns"] = json.Number("32117000000")
 	rearm["deadline_mono_ns"] = json.Number("48117000000")
 	rearm["t_wall"] = "2023-11-14T22:13:52.117Z"
-	return append(r, expiry, rearm)
+	// The step is over: a record of the next one follows.
+	next := rec{"kind": "MSG_OUTCOME", "check": "PREFILTER_BASIC", "outcome": "IGNORE", "step": json.Number("41"), "seq": json.Number("1000")}
+	for _, k := range []string{"v", "node", "run", "t_wall", "t_mono_ns", "engine_run"} {
+		next[k] = rearm[k]
+	}
+	return append(r, expiry, rearm, next)
 }
 
 // watchdogRequirement is the requirement each trace of watchdogTrace fails.

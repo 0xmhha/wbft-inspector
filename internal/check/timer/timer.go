@@ -271,7 +271,11 @@ func (c expiryActions) Run(_ context.Context, in *check.Inputs, out check.Emitte
 		_, send := s.Find(ri, func(x *events.Event) bool { return x.IsSend(events.CodeRoundChange, "broadcast") })
 		if enter == nil || enter.Str("requested_round") != next {
 			msg := "round-timer expiry in " + st.View.String() + " without start_new_round(" + next + ")"
-			out.Emit(check.Fail("WBFT-TIMER-015", e, msg, enter))
+			if enter == nil {
+				out.Emit(check.Missing("WBFT-TIMER-015", e, s, msg))
+			} else {
+				out.Emit(check.Fail("WBFT-TIMER-015", e, msg, enter))
+			}
 			return
 		}
 		req := "WBFT-TIMER-015"
@@ -445,9 +449,10 @@ func (c buildNoWait) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 		if e.Kind != "ROUND_ENTER" || e.Step == nil || check.Cmp(e.Str("requested_round"), "1") < 0 {
 			return
 		}
-		_, b := check.StepOf(r, i).Find(i, check.IsKind("BUILD_REQUEST"))
+		s := check.StepOf(r, i)
+		_, b := s.Find(i, check.IsKind("BUILD_REQUEST"))
 		if b == nil {
-			out.Emit(check.Fail(req, e, "no build requested on start_new_round("+e.Str("requested_round")+")"))
+			out.Emit(check.Missing(req, e, s, "no build requested on start_new_round("+e.Str("requested_round")+")"))
 			return
 		}
 		if w, _ := b.Int("wait_ms"); w != 0 {

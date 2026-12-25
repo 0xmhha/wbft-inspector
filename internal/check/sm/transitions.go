@@ -69,8 +69,8 @@ func (c roundTimerOnEntry) Run(_ context.Context, in *check.Inputs, out check.Em
 		_, arm := s.Find(i, roundArm(e.View))
 		if arm == nil {
 			msg := "entered " + e.View.String() + " without arming its round timer"
-			out.Emit(check.Fail("WBFT-SM-030", e, msg))
-			out.Emit(check.Fail("WBFT-TIMER-010", e, msg))
+			out.Emit(check.Missing("WBFT-SM-030", e, s, msg))
+			out.Emit(check.Missing("WBFT-TIMER-010", e, s, msg))
 			return
 		}
 		status, msg := verdict.Pass, "round timer armed on entering "+e.View.String()
@@ -121,7 +121,7 @@ func (c acceptOrder) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 		case arm == nil:
 			out.Emit(check.Fail("WBFT-SM-039", e, "PRE-PREPARE accepted without restarting the round timer first"))
 		case state == nil:
-			out.Emit(check.Fail("WBFT-SM-039", e, "PRE-PREPARE accepted without entering Preprepared", arm))
+			out.Emit(check.Missing("WBFT-SM-039", e, s, "PRE-PREPARE accepted without entering Preprepared", arm))
 		case early != nil:
 			out.Emit(check.Fail("WBFT-SM-039", e, "PREPARE sent before the round timer was restarted", early, arm))
 		case send == nil:
@@ -167,7 +167,7 @@ func (c preparedTransition) Run(_ context.Context, in *check.Inputs, out check.E
 			case n < q:
 				out.Emit(check.Fail(req, e, fmt.Sprintf("PREPARE quorum reported with %d of %d", n, q)))
 			case state == nil:
-				out.Emit(check.Fail(req, e, "PREPARE quorum without entering Prepared"))
+				out.Emit(check.Missing(req, e, s, "PREPARE quorum without entering Prepared"))
 			case send == nil:
 				out.Emit(check.MissingSend(req, e, s, member, e.View.Seq, "COMMIT", state))
 			default:
@@ -203,7 +203,7 @@ func (c decideOnCommitQuorum) Run(_ context.Context, in *check.Inputs, out check
 			case n < q:
 				out.Emit(check.Fail(req, e, fmt.Sprintf("COMMIT quorum reported with %d of %d", n, q)))
 			case state == nil:
-				out.Emit(check.Fail(req, e, "COMMIT quorum without deciding (no Committed state)"))
+				out.Emit(check.Missing(req, e, s, "COMMIT quorum without deciding (no Committed state)"))
 			default:
 				out.Emit(check.Pass(req, e, "decided", state))
 			}
@@ -291,7 +291,7 @@ func (c fPlusOne) Run(_ context.Context, in *check.Inputs, out check.Emitter) er
 			_, rcq := s.Find(i, quorum("ROUND_CHANGE"))
 			switch {
 			case enter == nil:
-				out.Emit(check.Fail(req, e, "F+1 rule fired without start_new_round"))
+				out.Emit(check.Missing(req, e, s, "F+1 rule fired without start_new_round"))
 			case rcq != nil:
 				out.Emit(check.Fail(req, e, "the ROUND-CHANGE quorum rule was evaluated after the F+1 rule fired", rcq))
 			case send == nil:
