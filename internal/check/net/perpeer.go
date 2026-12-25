@@ -35,7 +35,7 @@ type perPeerSkip struct{ check.Base }
 func (c perPeerSkip) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
 	for _, d := range in.Frames {
 		for _, recs := range check.FrameRuns(d) {
-			var uses []use
+			us := newCacheUses()
 			for _, r := range recs {
 				if r.Peer == nil || r.DedupKey == "" || (r.Type != "frame" && r.Type != "send_suppressed") {
 					continue
@@ -43,19 +43,19 @@ func (c perPeerSkip) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 				peer, key := *r.Peer, r.DedupKey
 				checked := r.Type == "frame" && r.Dir == "in" && r.Dedup != nil && r.Dedup.PeerRecentHit != nil
 				sent := r.Type == "frame" && r.Dir == "out"
-				if i := lastUse(uses, peer, key); i >= 0 && !uses[i].entry && (sent || r.Type == "send_suppressed") {
+				if i := us.last(peer, key); i >= 0 && !us.all[i].entry && (sent || r.Type == "send_suppressed") {
 					what, ok := "send to "+peer+" left out", true
 					if sent {
 						what, ok = "key sent again to "+peer, false
 					}
-					if keys, peers, gone := evictable(uses[i+1:], peer, key); gone {
+					if keys, peers, gone := evictable(us.all[i+1:], peer, key); gone {
 						out.Emit(check.FrameInstance(reqPerPeerSkip, r, verdict.CannotDecide, verdict.ObserverScope,
 							fmt.Sprintf("%s; %d other keys of the peer and %d other peers were used since the earlier send, so the cache may have evicted it", what, keys, peers)))
 					} else {
 						emit(out, reqPerPeerSkip, r, ok, what+" after an earlier send of the key to it in the same run")
 					}
 				}
-				uses = append(uses, use{peer: peer, key: key, entry: checked, adds: checked || sent})
+				us.add(use{peer: peer, key: key, entry: checked, adds: checked || sent})
 			}
 		}
 	}
