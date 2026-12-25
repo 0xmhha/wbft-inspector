@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0xmhha/wbft-inspector/internal/check"
+	"github.com/0xmhha/wbft-inspector/internal/events"
 	"github.com/0xmhha/wbft-inspector/internal/frames"
 	"github.com/0xmhha/wbft-inspector/internal/rejections"
 	"github.com/0xmhha/wbft-inspector/internal/spec/header"
@@ -37,12 +38,16 @@ const stepBadHash = "P2"
 //
 // One instance per view and block of a run, as for WBFT-HDR-060:
 //
-//   - the node accepted it (a copy's outcome is row 15, or it sent its
-//     PREPARE for that view and block): FAIL;
+//   - the node accepted it after the record (a copy's outcome is row 15, or
+//     its PREPREPARE_ACCEPT of that view and block): FAIL;
+//   - the node accepted it before the record: no instance. A sent frame is
+//     recorded after the write, and another copy can come later;
+//   - the node sent its PREPARE for that view and block, and its events do
+//     not show the acceptance: undecided (MISSING_DATA);
 //   - a rejection record of the block within the run: PASS at P1 or P2,
 //     FAIL at a later step, undecided (MISSING_DATA) when it names no
 //     known step;
-//   - neither: undecided, MISSING_DATA without the node's rejections or
+//   - none of these: undecided, MISSING_DATA without the node's rejections or
 //     when the dump lost records, OBSERVER_SCOPE otherwise (the message
 //     checks may have rejected the copy first).
 //
@@ -56,6 +61,7 @@ func (c badBlockProposal) Run(_ context.Context, in *check.Inputs, out check.Emi
 	if len(bad) == 0 {
 		return nil
 	}
+	accepts := check.Acceptances(in)
 	byNode := map[string][]*rejections.Record{}
 	given := map[string]bool{}
 	for _, s := range in.Rejections {
@@ -73,7 +79,7 @@ func (c badBlockProposal) Run(_ context.Context, in *check.Inputs, out check.Emi
 				continue
 			}
 			node := recs[0].Node
-			c.run(d, recs, bad[node], byNode[node], given[node], cache, out)
+			c.run(d, recs, bad[node], byNode[node], given[node], accepts, cache, out)
 		}
 	}
 	return nil
@@ -83,11 +89,12 @@ type badGroup struct {
 	first    *frames.Record
 	own      bool
 	bad      *check.BadBlock
+	view     check.Acceptance
 	accepted *frames.Record
 }
 
 func (c badBlockProposal) run(d *frames.Dump, recs []*frames.Record, bad []*check.BadBlock, rejs []*rejections.Record, given bool,
-	cache map[string]*message.Message, out check.Emitter) {
+	accepts map[check.Acceptance][]*events.Event, cache map[string]*message.Message, out check.Emitter) {
 	node := recs[0].Node
 	byHash := map[string]*check.BadBlock{}
 	for _, b := range bad {
@@ -140,7 +147,8 @@ func (c badBlockProposal) run(d *frames.Dump, recs []*frames.Record, bad []*chec
 			}
 			g := groups[k]
 			if g == nil {
-				g = &badGroup{first: r, own: r.Dir == "out", bad: b}
+				g = &badGroup{first: r, own: r.Dir == "out", bad: b,
+					view: check.Acceptance{Node: node, Seq: m.Sequence.String(), Round: m.Round.String(), Digest: hash}}
 				groups[k] = g
 				order = append(order, k)
 			}
@@ -153,18 +161,35 @@ func (c badBlockProposal) run(d *frames.Dump, recs []*frames.Record, bad []*chec
 	want, _ := header.Order(stepBadHash)
 	for _, k := range order {
 		g := groups[k]
-		if g.accepted == nil {
-			if p := prepares[k]; p != nil {
-				g.accepted = p
-			}
-		}
 		what := fmt.Sprintf("PRE-PREPARE at %s of block %s, which the node recorded as bad", k.view, k.hash)
 		if g.own {
 			what = "the node's own " + what
 		}
-		if g.accepted != nil {
+		var before, after *events.Event // acceptances of the view, seen from the record
+		for _, e := range accepts[g.view] {
+			if g.bad.Before(e) {
+				before = e
+			} else {
+				after = e
+			}
+		}
+		switch p := prepares[k]; {
+		case g.accepted != nil || after != nil:
 			inst := check.FrameInstance(reqBadProposal, g.first, verdict.Fail, "", what+"; the node accepted it")
-			inst.Evidence = append(inst.Evidence, check.FramePointer(g.accepted), check.Pointer(g.bad.Event))
+			if g.accepted != nil {
+				inst.Evidence = append(inst.Evidence, check.FramePointer(g.accepted))
+			} else {
+				inst.Evidence = append(inst.Evidence, check.Pointer(after))
+			}
+			inst.Evidence = append(inst.Evidence, check.Pointer(g.bad.Event))
+			out.Emit(inst)
+			continue
+		case before != nil:
+			continue
+		case p != nil:
+			inst := check.FrameInstance(reqBadProposal, g.first, verdict.CannotDecide, verdict.MissingData,
+				what+"; the node sent its PREPARE for it, and its events do not show when it accepted it")
+			inst.Evidence = append(inst.Evidence, check.FramePointer(p), check.Pointer(g.bad.Event))
 			out.Emit(inst)
 			continue
 		}
