@@ -1,7 +1,9 @@
 package frames
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +94,58 @@ func copyFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dst
+}
+
+// TestPayloadFilesReadOnce: a dump keeps the payload files it read, with
+// their errors, and Payload gives each caller its own copy.
+func TestPayloadFilesReadOnce(t *testing.T) {
+	dir := copyFixture(t)
+	d, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []*Record
+	for _, r := range d.Records {
+		if r.Type == "frame" && r.Payload != "" && (len(recs) == 0 || r.Payload != recs[0].Payload) {
+			recs = append(recs, r)
+		}
+	}
+	missing := filepath.Join(dir, "payloads", recs[1].Payload[:2], recs[1].Payload)
+	if err := os.Remove(missing); err != nil {
+		t.Fatal(err)
+	}
+	problems := len(Validate(d).Problems)
+	if problems == 0 {
+		t.Fatal("a missing payload file is no problem")
+	}
+	b, err := d.Payload(recs[0])
+	if err != nil || len(b) == 0 {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(b)
+	if err := os.RemoveAll(filepath.Join(dir, "payloads")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(missing), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(missing, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(Validate(d).Problems); n != problems {
+		t.Errorf("%d problems after the files were read, want %d", n, problems)
+	}
+	got, err := d.Payload(recs[0])
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("payload after the files were read: %x, %v", got, err)
+	}
+	got[0]++
+	if again, _ := d.Payload(recs[0]); !bytes.Equal(again, want) {
+		t.Error("a caller changed the payload of the dump")
+	}
+	if _, err := d.Payload(recs[1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("payload of the missing file: %v", err)
+	}
 }
 
 // editLines rewrites the frame file: f gets each record as a map and its

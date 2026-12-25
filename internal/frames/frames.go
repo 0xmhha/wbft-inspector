@@ -138,6 +138,30 @@ type Dump struct {
 	Records []*Record
 	// Malformed lists the lines that are not a JSON object.
 	Malformed []string
+
+	payloads map[string]payloadFile // by name, each read once
+}
+
+// payloadFile is the result of reading a payload file.
+type payloadFile struct {
+	b   []byte
+	err error
+}
+
+// readPayload returns the payload file name (the lower-case SHA-256 of its
+// bytes) of the dump. Several records have the same payload, and each
+// checker of frames reads the payloads again, so the dump keeps them: they
+// are small next to the records. The bytes are read only.
+func (d *Dump) readPayload(name string) ([]byte, error) {
+	f, ok := d.payloads[name]
+	if !ok {
+		f.b, f.err = os.ReadFile(filepath.Join(d.Dir, payloadsDirName, name[:2], name))
+		if d.payloads == nil {
+			d.payloads = map[string]payloadFile{}
+		}
+		d.payloads[name] = f
+	}
+	return f.b, f.err
 }
 
 // SetInput sets the input id of the dump and its records.
@@ -157,7 +181,8 @@ func (d *Dump) Payload(r *Record) ([]byte, error) {
 	if !sha256Pattern.MatchString(r.Payload) {
 		return nil, fmt.Errorf("frames: payload_sha256 %q", r.Payload)
 	}
-	return os.ReadFile(filepath.Join(d.Dir, payloadsDirName, r.Payload[:2], r.Payload))
+	b, err := d.readPayload(r.Payload)
+	return bytes.Clone(b), err
 }
 
 // ErrNoPayload is returned by Payload for a frame recorded without its bytes.
@@ -474,7 +499,7 @@ func validatePayload(d *Dump, r *Record, add func(*Record, string, ...any), chec
 		add(r, "payload_sha256 %q", r.Payload)
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(d.Dir, payloadsDirName, r.Payload[:2], r.Payload))
+	b, err := d.readPayload(r.Payload)
 	if err != nil {
 		add(r, "payload file: %v", err)
 		return
