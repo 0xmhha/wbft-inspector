@@ -140,6 +140,7 @@ type Dump struct {
 	Malformed []string
 
 	payloads map[string]payloadFile // by name, each read once
+	valid    *Result                // of Validated
 }
 
 // payloadFile is the result of reading a payload file.
@@ -299,6 +300,16 @@ type Result struct {
 	Records  map[string]int `json:"records"`
 	Payloads int            `json:"payloads"` // payload files checked
 	Problems []string       `json:"problems"`
+}
+
+// Validated returns the result of the first Validate(d). Several checkers use
+// a dump only when it is valid, and a validation reads all of it; the
+// records of a loaded dump do not change.
+func (d *Dump) Validated() *Result {
+	if d.valid == nil {
+		d.valid = Validate(d)
+	}
+	return d.valid
 }
 
 // Validate checks the dump: every line is a record of a known type with the
