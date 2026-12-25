@@ -83,7 +83,8 @@ func (c voteFields) Run(_ context.Context, in *check.Inputs, out check.Emitter) 
 			runs[[2]string{strings.ToLower(r.Node), r.ID}] = r
 		}
 	}
-	seals := map[string][]byte{} // node/digest/uint32(round) -> the first seal
+	sends := map[*events.Run]map[string]int{} // per run, the payload hash of a broadcast vote -> its first SEND
+	seals := map[string][]byte{}              // node/digest/uint32(round) -> the first seal
 	for _, d := range in.Frames {
 		cache := map[string]*message.Message{}
 		for _, recs := range check.FrameRuns(d) {
@@ -108,14 +109,35 @@ func (c voteFields) Run(_ context.Context, in *check.Inputs, out check.Emitter) 
 				}
 			}
 			for _, v := range votes {
-				c.decide(v, runs[[2]string{strings.ToLower(v.first.Node), v.first.Run}], seals, out)
+				er := runs[[2]string{strings.ToLower(v.first.Node), v.first.Run}]
+				if er != nil && sends[er] == nil {
+					sends[er] = c.broadcasts(er)
+				}
+				c.decide(v, er, sends[er], seals, out)
 			}
 		}
 	}
 	return nil
 }
 
-func (c voteFields) decide(v *ownVote, er *events.Run, seals map[string][]byte, out check.Emitter) {
+// broadcasts indexes the first SEND of each vote that the run broadcast by
+// its payload hash. A run holds many times more events than votes, so the
+// search is done once per run and not once per vote.
+func (c voteFields) broadcasts(er *events.Run) map[string]int {
+	out := map[string]int{}
+	for k, x := range er.Events {
+		if !x.IsSend(int64(c.code), "broadcast") {
+			continue
+		}
+		sum := strings.TrimPrefix(strings.ToLower(x.Str("payload_sha256")), "0x")
+		if _, ok := out[sum]; !ok {
+			out[sum] = k
+		}
+	}
+	return out
+}
+
+func (c voteFields) decide(v *ownVote, er *events.Run, sends map[string]int, seals map[string][]byte, out check.Emitter) {
 	m, r := v.m, v.first
 	what := fmt.Sprintf("%s for (%s, %s) with digest 0x%x", c.name, m.Sequence, m.Round, m.Digest)
 	scope := check.FrameInstance(c.Reqs[0], r, verdict.CannotDecide, verdict.ObserverScope, what+": the seal's BLS signature is not verified (BLS12-381 is outside the inspector)")
@@ -147,18 +169,12 @@ func (c voteFields) decide(v *ownVote, er *events.Run, seals map[string][]byte, 
 		emit(verdict.CannotDecide, verdict.MissingData, "no event stream of the run")
 		return
 	}
-	var send *events.Event
-	idx := -1
-	for k, x := range er.Events {
-		if x.IsSend(int64(c.code), "broadcast") && strings.TrimPrefix(strings.ToLower(x.Str("payload_sha256")), "0x") == r.Payload {
-			send, idx = x, k
-			break
-		}
-	}
-	if send == nil || send.Step == nil {
+	idx, ok := sends[r.Payload]
+	if !ok || er.Events[idx].Step == nil {
 		emit(verdict.CannotDecide, verdict.MissingData, "the event run holds no SEND of it")
 		return
 	}
+	send := er.Events[idx]
 	engine, _ := send.Int("engine_run")
 	step := check.StepOf(er, idx)
 	inRun := func(x *events.Event) bool { run, _ := x.Int("engine_run"); return run == engine }

@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/0xmhha/wbft-inspector/internal/check"
+	"github.com/0xmhha/wbft-inspector/internal/events"
 	"github.com/0xmhha/wbft-inspector/internal/frames"
 	"github.com/0xmhha/wbft-inspector/internal/spec/message"
 )
@@ -145,6 +147,21 @@ func TestPrepareFields(t *testing.T) {
 			"frame:r2:5:seal CANNOT_DECIDE OBSERVER_SCOPE  the seal's BLS signature is not verified",
 		})
 	})
+}
+
+// TestBroadcastsOfVotes: the index of a run's votes holds the first
+// broadcast of each payload, without re-sends and other messages.
+func TestBroadcastsOfVotes(t *testing.T) {
+	send := func(code, cause, sum string) *events.Event {
+		return &events.Event{Kind: "SEND", F: map[string]json.RawMessage{"code": json.RawMessage(code), "cause": json.RawMessage(`"` + cause + `"`),
+			"payload_sha256": json.RawMessage(`"` + sum + `"`)}}
+	}
+	run := &events.Run{Events: []*events.Event{send("20", "broadcast", "0xaa"), send("19", "replay", "0xbb"), send("19", "broadcast", "0xAA"),
+		{Kind: "RECV"}, send("19", "broadcast", "0xbb"), send("19", "broadcast", "0xaa")}}
+	got := voteFields{code: message.CodePrepare}.broadcasts(run)
+	if want := map[string]int{"aa": 2, "bb": 4}; !maps.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
 }
 
 // TestCommitFields decides WBFT-SM-044.
