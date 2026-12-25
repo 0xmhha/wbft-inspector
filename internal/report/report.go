@@ -416,27 +416,21 @@ func Summarize(results []Result, entries []Entry, p Policy) (Summary, []string) 
 			problems = append(problems, undecided(r)...)
 		}
 	}
-	// Per-node verdicts: aggregate the instances of each node separately.
-	nodes := map[string]map[string][]verdict.Instance{}
+	// Per-node verdicts: aggregate the instances of each node separately,
+	// one requirement at a time.
 	for _, e := range entries {
+		nodes := map[string][]verdict.Instance{}
 		for _, x := range e.Instances {
-			if x.Node == "" {
-				continue
+			if x.Node != "" {
+				nodes[x.Node] = append(nodes[x.Node], x)
 			}
-			if nodes[x.Node] == nil {
-				nodes[x.Node] = map[string][]verdict.Instance{}
-			}
-			nodes[x.Node][e.ID] = append(nodes[x.Node][e.ID], x)
 		}
-	}
-	if len(nodes) > 0 {
-		s.ByNode = map[string]Counts{}
-		for n, reqs := range nodes {
-			var c Counts
-			for _, insts := range reqs {
-				a := verdict.Aggregate(insts)
-				c.add(a.Verdict, a.Reason)
+		for n, insts := range nodes {
+			if s.ByNode == nil {
+				s.ByNode = map[string]Counts{}
 			}
+			c, a := s.ByNode[n], verdict.Aggregate(insts)
+			c.add(a.Verdict, a.Reason)
 			s.ByNode[n] = c
 		}
 	}

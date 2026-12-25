@@ -125,7 +125,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 
 	// Inputs.
 	in := &check.Inputs{Given: map[check.Kind]bool{},
-		Clock: check.Clock{Model: *clockModel, SkewMs: *skew, SchedMs: *sched, Margin: *margin}}
+		Clock: check.Clock{Model: *clockModel, SkewMs: *skew, SchedMs: *sched, Margin: *margin}, CountPassed: true}
 	var idParts []string
 	files, err := events.Expand(evPaths)
 	if err != nil {

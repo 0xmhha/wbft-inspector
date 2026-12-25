@@ -2,9 +2,11 @@ package check
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/0xmhha/wbft-inspector/internal/events"
+	"github.com/0xmhha/wbft-inspector/internal/evidence"
 	"github.com/0xmhha/wbft-inspector/internal/frames"
 	"github.com/0xmhha/wbft-inspector/internal/verdict"
 )
@@ -52,5 +54,29 @@ func TestOptionalObserverFiltersLogsWithoutDroppingFrames(t *testing.T) {
 	_, skipped = executionInputs(in, c, true)
 	if len(skipped) != 1 {
 		t.Fatal("mandatory event input became optional")
+	}
+}
+
+// TestCountPassed: with Inputs.CountPassed a passed instance keeps what a
+// report counts (requirement, node, key, input), and the others keep all.
+func TestCountPassed(t *testing.T) {
+	full := func(v verdict.Verdict) verdict.Instance {
+		return verdict.Instance{Requirement: "WBFT-SM-001", Node: "0xaa", Key: "event:r:1", Verdict: v, Message: "m", Step: "s", Expected: 1, Actual: 2, Source: "in-1",
+			Evidence: []evidence.Pointer{{Kind: evidence.KindComputed}}}
+	}
+	passed := verdict.Instance{Requirement: "WBFT-SM-001", Node: "0xaa", Key: "event:r:1", Verdict: verdict.Pass, Source: "in-1"}
+	for _, tt := range []struct {
+		count bool
+		v     verdict.Verdict
+		want  verdict.Instance
+	}{
+		{true, verdict.Pass, passed}, {true, verdict.Fail, full(verdict.Fail)}, {true, verdict.CannotDecide, full(verdict.CannotDecide)}, {false, verdict.Pass, full(verdict.Pass)},
+	} {
+		out := &Outcome{Instances: map[string][]verdict.Instance{}}
+		k := &collector{want: map[string]bool{"WBFT-SM-001": true}, out: out, errs: &out.Errors, countPassed: tt.count}
+		k.Emit(full(tt.v))
+		if got := out.Instances["WBFT-SM-001"]; len(got) != 1 || !reflect.DeepEqual(got[0], tt.want) {
+			t.Errorf("CountPassed %v, %s: %+v", tt.count, tt.v, got)
+		}
 	}
 }

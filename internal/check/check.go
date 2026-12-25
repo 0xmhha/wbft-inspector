@@ -58,6 +58,9 @@ type Inputs struct {
 	Config           *params.Config    // nil when no chain configuration was given
 	Clock            Clock
 	Given            map[Kind]bool
+	// CountPassed drops the message and the evidence of every passed
+	// instance: a report only counts them.
+	CountPassed bool
 }
 
 // LogReader is implemented by a checker that can say whether it judges runs
@@ -243,6 +246,7 @@ type collector struct {
 	out             *Outcome
 	errs            *[]string
 	observationOnly bool
+	countPassed     bool // Inputs.CountPassed
 }
 
 func (k *collector) Emit(i verdict.Instance) {
@@ -256,6 +260,12 @@ func (k *collector) Emit(i verdict.Instance) {
 		return
 	}
 	i = k.retry.gate(i)
+	if k.countPassed && i.Verdict == verdict.Pass {
+		// A report counts the passed instances and shows none of them. They
+		// are most of the instances, more than a million in a long run, and
+		// one evidence pointer takes about 400 bytes.
+		i.Message, i.Step, i.Expected, i.Actual, i.Evidence = "", "", nil, nil, nil
+	}
 	k.out.Instances[i.Requirement] = append(k.out.Instances[i.Requirement], i)
 }
 
@@ -311,7 +321,7 @@ func Run(ctx context.Context, in *Inputs, selected map[string]bool) *Outcome {
 		for _, r := range c.Requirements() {
 			want[r] = true
 		}
-		col := &collector{retry: retry, c: c, want: want, out: out, errs: &out.Errors, observationOnly: entry.observationOnly}
+		col := &collector{retry: retry, c: c, want: want, out: out, errs: &out.Errors, observationOnly: entry.observationOnly, countPassed: in.CountPassed}
 		cin, skipped := executionInputs(in, c, entry.observationOnly)
 		if cin.Events != nil && len(cin.Events.Runs) == 0 && len(skipped) > 0 {
 			// Only log runs this checker does not judge.

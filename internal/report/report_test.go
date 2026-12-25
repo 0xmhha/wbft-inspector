@@ -21,7 +21,8 @@ func TestSummaryKeepsOutcomesApart(t *testing.T) {
 	entries := []Entry{
 		{ID: "WBFT-SM-011", Instances: []verdict.Instance{inst("WBFT-SM-011", "n1", "a", verdict.Pass), inst("WBFT-SM-011", "n2", "b", verdict.Pass)}},
 		{ID: "WBFT-SM-012", Instances: []verdict.Instance{inst("WBFT-SM-012", "n1", "a", verdict.Pass), inst("WBFT-SM-012", "n2", "b", verdict.CannotDecide)}},
-		{ID: "WBFT-SM-013", Instances: []verdict.Instance{inst("WBFT-SM-013", "n1", "a", verdict.Pass), inst("WBFT-SM-013", "n2", "b", verdict.Fail)}},
+		{ID: "WBFT-SM-013", Instances: []verdict.Instance{inst("WBFT-SM-013", "n1", "a", verdict.Pass), inst("WBFT-SM-013", "n2", "b", verdict.Fail),
+			inst("WBFT-SM-013", "", "c", verdict.Pass)}}, // of no node
 		{ID: "WBFT-SM-014", Instances: []verdict.Instance{inst("WBFT-SM-014", "n1", "a", verdict.CannotDecide)}},
 		{ID: "WBFT-SM-015", NotRun: true},
 	}
@@ -51,6 +52,9 @@ func TestSummaryKeepsOutcomesApart(t *testing.T) {
 	// n2 alone: SM-011 passed, SM-012 undecided only, SM-013 failed.
 	if c := s.ByNode["n2"]; c != (Counts{Total: 3, Pass: 1, Fail: 1, CannotDecide: 1}) {
 		t.Errorf("n2 counts %+v", c)
+	}
+	if len(s.ByNode) != 2 {
+		t.Errorf("counts of %d nodes, want n1 and n2", len(s.ByNode))
 	}
 	if len(problems) != 1 || !strings.HasPrefix(problems[0], "WBFT-SM-012: coverage 0.5000 below 0.6000") {
 		t.Errorf("problems %v", problems)
