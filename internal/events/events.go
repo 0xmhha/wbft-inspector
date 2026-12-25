@@ -240,7 +240,8 @@ type Set struct {
 	Runs   []*Run
 	Nodes  map[string]*NodeInfo
 	Errors []string
-	// UnknownKinds counts records of kinds this build does not know.
+	// UnknownKinds counts records of kinds this build does not know, except
+	// the records of application modules (src "app"), which own their kinds.
 	UnknownKinds map[string]int
 	drops        map[[2]string][]dropRec // dropped records by node and run
 }
@@ -505,7 +506,7 @@ func (s *Set) parse(line []byte, id string, no int) *Event {
 }
 
 func (s *Set) note(e *Event) {
-	if !Known[e.Kind] {
+	if !Known[e.Kind] && e.Src != "app" {
 		s.UnknownKinds[e.Kind]++
 	}
 	n := s.Nodes[e.Node]

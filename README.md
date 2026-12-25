@@ -73,7 +73,9 @@ wbft-inspector check --events events/ --chain-config genesis.json --out report.j
   `observe/event/schema/events-v1.json`. A copy pinned to a wbft commit is
   in `internal/events/testdata` (`events-v1.ref` names the commit), and the
   tests check that the kinds, the field names and the compared values the
-  checkers use are in it.
+  checkers use are in it. No checker reads the records of an application
+  module (`src` is `app`): the module owns their kinds. Another record of an
+  unknown kind is reported in `errors`.
   A node whose event writer fell behind writes
   `{"type":"dropped","node":…,"run":…,"count":N,"from_seq":S}` in place of
   the N records from seq S. Such spans, and seq gaps without such a
