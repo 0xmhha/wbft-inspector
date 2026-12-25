@@ -51,6 +51,12 @@ const (
 		"c4480080c0c080c0c086191a20322000c0a0000000000000000000000000000000000000000000000000000000000000" +
 		"00008800000000000000008612309ce54000c0c0b84148086239f90af10228fb2a74c59844660b8e5e2e9ed80cefdc7a" +
 		"ece51754a3e075748f948483b69f46d19812b802fc0eab6f0d1135179fb2ccd225e50a16eea701c2c0c0"
+	// The signatures of the same PRE-PREPARE at (2, 1) by that key and by
+	// key 0x22..22 (generated with wbft 35f8441).
+	sigOwnH2r1 = "6ed6fcbd0eb3e69557043f9f51f6e4077e24018507c802d63d93866adad37f58" +
+		"71b7bb68f766c270d4454c6d0e45969eea03d4ddc53dec63fbd0ef4e8cf4c63e01"
+	sigH2r1 = "8ce015bd57cf17a6137e0ae34278673dd401e72ca7c097b4573180d9cdf34cd1" +
+		"3b913b1bc6aa276a6247c250ceece928f052da29acbdfe2710e0f4cf00f68d9400"
 	prepH2r0 = "f869e50280a06284d1a2d0a027e77a8249b3ab24207ef68a2f5b98236cc4b044b6aaf5a10a1e81aab841c53c16270d31" +
 		"ccf832d2cb6429ff1d8f5addc401ec3c8dcfc132035c0590198f7386c55e9acab16e2e737df4c70377cb8c898b4fc3bd" +
 		"63ce4140f5d819ad4efe00"
@@ -61,6 +67,12 @@ const (
 	node  = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
 	hashH = "0x6284d1a2d0a027e77a8249b3ab24207ef68a2f5b98236cc4b044b6aaf5a10a1e"
 )
+
+// ppRound1 returns the PRE-PREPARE of H at (2, 1) with signature sig.
+func ppRound1(sig string) string {
+	const end = "c2c0c0"
+	return strings.Replace(ppH[:len(ppH)-len(sig)-len(end)], "f9027b0280", "f9027b0201", 1) + sig + end
+}
 
 // sink collects emitted instances.
 type sink []verdict.Instance
@@ -76,7 +88,19 @@ func (s *sink) Emit(i verdict.Instance) { *s = append(*s, i) }
 //   - r6: H rejected by row 13 without a rejection record: no instance;
 //   - r7: the node's own proposal of H, rejected, sent to two peers and
 //     no PREPARE: one PASS;
-//   - r8: the same with the node's PREPARE recorded before it: FAIL.
+//   - r8: the same with the node's PREPARE recorded before it: FAIL;
+//   - r9: the node's own proposal of H and its PREPARE, then H proposed by
+//     another node at round 1 and rejected (the import of H failed in
+//     between): PASS for the received copy; the one rejection record is not
+//     about the own proposal;
+//   - r10: the same with a second rejection record, so the own proposal was
+//     rejected too: FAIL for it;
+//   - r11: the node's own proposals of H at rounds 0 and 1, its PREPARE for
+//     round 0 and one rejection record, which names no view: OBSERVER_SCOPE
+//     for round 0, PASS for round 1;
+//   - r12, r13: as r8 and r1 in a run that lost records: MISSING_DATA;
+//   - r14: as r9, then the node's PREPARE for round 1: FAIL for the
+//     received copy.
 //
 // A rejection outside every run and one on the import path give none. The
 // header record of r4 has no time (an exporter writes 1970 there), which
@@ -86,7 +110,7 @@ func TestNoPrepareOnInvalid(t *testing.T) {
 	var recs []*frames.Record
 	seq := map[string]uint64{}
 	at := func(run string, s int) string {
-		h := map[string]int{"r1": 1, "r2": 2, "r3": 3, "r4": 4, "r5": 5, "r6": 6, "r7": 7, "r8": 8}[run]
+		h := map[string]int{"r1": 1, "r2": 2, "r3": 3, "r4": 4, "r5": 5, "r6": 6, "r7": 7, "r8": 8, "r9": 9, "r10": 10, "r11": 11, "r12": 12, "r13": 13, "r14": 14}[run]
 		return time.Date(2026, 10, 11, h, 0, s, 0, time.UTC).Format(time.RFC3339Nano)
 	}
 	add := func(r *frames.Record, run string) *frames.Record {
@@ -130,6 +154,21 @@ func TestNoPrepareOnInvalid(t *testing.T) {
 	frame("r7", "out", "0x12", ppOwnH)
 	frame("r8", "out", "0x13", prepH2r0) // r8:1 FAIL
 	frame("r8", "out", "0x12", ppOwnH)
+	for _, run := range []string{"r9", "r10", "r14"} {
+		frame(run, "out", "0x12", ppOwnH)
+		frame(run, "out", "0x13", prepH2r0)
+		outcome(run, frame(run, "in", "0x12", ppRound1(sigH2r1)), 13)
+	}
+	frame("r14", "out", "0x13", prepH2r1) // r14:5 FAIL
+	frame("r11", "out", "0x12", ppOwnH)
+	frame("r11", "out", "0x13", prepH2r0)
+	frame("r11", "out", "0x12", ppRound1(sigOwnH2r1))
+	frame("r12", "out", "0x12", ppOwnH)
+	frame("r12", "out", "0x13", prepH2r0)
+	add(&frames.Record{Type: "dropped"}, "r12")
+	outcome("r13", frame("r13", "in", "0x12", ppH), 13)
+	add(&frames.Record{Type: "dropped"}, "r13")
+	frame("r13", "out", "0x13", prepH2r0)
 
 	rej := func(line int, path, ts string) *rejections.Record {
 		at, err := time.Parse(time.RFC3339Nano, ts)
@@ -143,6 +182,9 @@ func TestNoPrepareOnInvalid(t *testing.T) {
 		rej(4, "preprepare", at("r4", 1)), rej(5, "preprepare", at("r5", 1)),
 		rej(6, "preprepare", "2026-01-01T00:00:00Z"), rej(7, "imported", at("r6", 1)),
 		rej(8, "preprepare", at("r7", 1)), rej(9, "preprepare", at("r8", 2)),
+		rej(10, "preprepare", at("r9", 3)), rej(11, "preprepare", at("r10", 1)), rej(12, "preprepare", at("r10", 3)),
+		rej(13, "preprepare", at("r11", 3)), rej(14, "preprepare", at("r12", 1)), rej(15, "preprepare", at("r13", 1)),
+		rej(16, "preprepare", at("r14", 3)),
 	}}
 	var got sink
 	c := noPrepareOnInvalid{check.Base{ID: "app.no_prepare_on_invalid"}}
@@ -156,7 +198,10 @@ func TestNoPrepareOnInvalid(t *testing.T) {
 	}
 	want := []string{"frame:r1:3 FAIL ", "frame:r2:1 PASS ", "frame:r3:1 PASS ",
 		"rejection:in-2:4 CANNOT_DECIDE INCONSISTENT_INPUT", "rejection:in-2:5 CANNOT_DECIDE MISSING_DATA",
-		"frame:r7:1 PASS ", "frame:r8:1 FAIL "}
+		"frame:r7:1 PASS ", "frame:r8:1 FAIL ", "frame:r9:1 CANNOT_DECIDE OBSERVER_SCOPE", "frame:r9:3 PASS ",
+		"frame:r10:2 FAIL ", "frame:r10:3 PASS ", "frame:r14:1 CANNOT_DECIDE OBSERVER_SCOPE", "frame:r14:5 FAIL ",
+		"frame:r11:1 CANNOT_DECIDE OBSERVER_SCOPE", "frame:r11:3 PASS ",
+		"frame:r12:1 CANNOT_DECIDE MISSING_DATA", "frame:r13:1 CANNOT_DECIDE MISSING_DATA"}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("instances\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
