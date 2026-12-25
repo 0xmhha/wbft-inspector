@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -400,5 +401,21 @@ func TestCheckLogs(t *testing.T) {
 	// Without the profile, --logs is a usage error.
 	if code, _, _ := runCLI(t, "check", "--logs", node+"="+filepath.Join(logsDir, "node.log")); code != report.ExitUsage {
 		t.Fatalf("--logs without --log-profile: exit %d", code)
+	}
+}
+
+// TestLimitGarbage: the command sets its own limit, and GOGC wins over it.
+func TestLimitGarbage(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(100))
+	for _, tt := range []struct {
+		env  string
+		want int
+	}{{"", 50}, {"200", 100}} {
+		t.Setenv("GOGC", tt.env)
+		debug.SetGCPercent(100)
+		limitGarbage()
+		if got := debug.SetGCPercent(100); got != tt.want {
+			t.Errorf("GOGC=%q: limit %d, want %d", tt.env, got, tt.want)
+		}
 	}
 }
