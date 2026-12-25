@@ -26,10 +26,11 @@ deps:
 # public vector against the wbft adapter. Needs cgo.
 #
 # The bundle run once per wbft node option (the test E2E_NODE_OPTIONS) takes
-# about as long as all the other tests together, so CI runs the two parts in
+# longer than all the other tests together, so CI runs the two parts in
 # separate jobs: e2e-node-options runs only that test and
 # e2e-without-node-options every other one. Together they run each test
-# once, as e2e does.
+# once, as e2e does. WBFT_E2E_OPTION_PART=i/n (i from 0 to n-1) limits
+# e2e-node-options to one of n parts of the options, for parallel jobs.
 E2E_NODE_OPTIONS = TestSimulatorEventsWithNodeOptions
 
 e2e: e2e-without-node-options e2e-node-options

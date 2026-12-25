@@ -30,6 +30,28 @@ func nodeOptions() []string {
 	return out
 }
 
+// optionsOfThisRun are all node options, or a part of them if
+// WBFT_E2E_OPTION_PART is set: i/n (i from 0 to n-1) selects every n-th
+// option, starting with the i-th. CI runs the parts as parallel jobs.
+func optionsOfThisRun(t *testing.T) []string {
+	t.Helper()
+	part := os.Getenv("WBFT_E2E_OPTION_PART")
+	if part == "" {
+		return nodeOptions()
+	}
+	var i, n int
+	if _, err := fmt.Sscanf(part, "%d/%d", &i, &n); err != nil || i < 0 || i >= n || fmt.Sprintf("%d/%d", i, n) != part {
+		t.Fatalf("WBFT_E2E_OPTION_PART=%q, want i/n with i from 0 to n-1", part)
+	}
+	var out []string
+	for k, name := range nodeOptions() {
+		if k%n == i {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // declare adds to every NODE_START record of the event streams in dir the
 // improvements list a wbft node writes: the restart-safety rules (source
 // profile) and the given node options (source node). The simulator does
@@ -204,7 +226,7 @@ func TestSimulatorEventsWithNodeOptions(t *testing.T) {
 			t.Fatalf("no scenario %s in the bundle", name)
 		}
 	}
-	for _, name := range nodeOptions() {
+	for _, name := range optionsOfThisRun(t) {
 		imp, _ := consensus.ParseImprovement(name)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

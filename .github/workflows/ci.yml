@@ -113,12 +113,18 @@ jobs:
   e2e-node-options:
     # The bundle once per wbft node option, enabled and declared on every
     # node (seed 1): no requirement may fail, and the journal of every node
-    # must export and be read without an error. It takes about as long as the
-    # job e2e, so it runs on its own; make e2e runs both parts.
-    name: end to end (node options)
+    # must export and be read without an error. The options are divided
+    # between parallel jobs, one per entry of the matrix, so that each job
+    # takes no longer than the job e2e; make e2e runs all of them.
+    name: end to end (node options, part ${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
       CGO_ENABLED: "1"
+      WBFT_E2E_OPTION_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
