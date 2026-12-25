@@ -258,7 +258,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		}
 		rep.Run.Inputs = append(rep.Run.Inputs, ri)
 		idParts = append(idParts, sum)
-		for _, p := range frames.Validate(d).Problems {
+		for _, p := range d.Validated().Problems {
 			rep.Errors = append(rep.Errors, report.Error{Message: "frames " + dir + ": " + p})
 		}
 	}

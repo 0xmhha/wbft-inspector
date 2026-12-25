@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -145,6 +146,26 @@ func TestPayloadFilesReadOnce(t *testing.T) {
 	}
 	if _, err := d.Payload(recs[1]); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("payload of the missing file: %v", err)
+	}
+}
+
+// TestValidatedOnce: Validated keeps its result, and Validate reads the dump
+// each time.
+func TestValidatedOnce(t *testing.T) {
+	d, err := Load(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := d.Validated()
+	if !reflect.DeepEqual(first, Validate(d)) || len(first.Problems) != 0 {
+		t.Fatalf("Validated %+v, Validate %+v", first, Validate(d))
+	}
+	d.Malformed = append(d.Malformed, "a line")
+	if d.Validated() != first {
+		t.Error("Validated read the dump again")
+	}
+	if len(Validate(d).Problems) == 0 {
+		t.Error("Validate returned the kept result")
 	}
 }
 

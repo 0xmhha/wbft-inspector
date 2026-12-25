@@ -95,7 +95,7 @@ func recordedContext(in *check.Inputs, run *events.Run) (*contextView, error) {
 				return nil, errors.New("multiple recorded control sources claim the same process")
 			}
 			found = true
-			if len(problems) != 0 || len(frames.Validate(dump).Problems) != 0 || !source.Complete {
+			if len(problems) != 0 || len(dump.Validated().Problems) != 0 || !source.Complete {
 				return nil, errors.New("recorded control source is incomplete or malformed")
 			}
 			v.source = source
