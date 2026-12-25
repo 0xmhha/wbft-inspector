@@ -380,9 +380,16 @@ func Decode(d *frames.Dump, r *frames.Record, code uint64, cache map[string]*mes
 	return m
 }
 
-// WallRange returns the first and last wall-clock time of a run.
+// noClock is the clock_source of a record whose times were not measured,
+// such as the header records of a journal export: their t_wall is 1970.
+const noClock = "unavailable"
+
+// WallRange returns the first and last measured wall-clock time of a run.
 func WallRange(recs []*frames.Record) (first, last time.Time, ok bool) {
 	for _, r := range recs {
+		if r.ClockSource == noClock {
+			continue
+		}
 		t, err := time.Parse(time.RFC3339Nano, r.TWall)
 		if err != nil {
 			continue

@@ -78,7 +78,9 @@ func (s *sink) Emit(i verdict.Instance) { *s = append(*s, i) }
 //     no PREPARE: one PASS;
 //   - r8: the same with the node's PREPARE recorded before it: FAIL.
 //
-// A rejection outside every run and one on the import path give none.
+// A rejection outside every run and one on the import path give none. The
+// header record of r4 has no time (an exporter writes 1970 there), which
+// does not move the start of that run.
 func TestNoPrepareOnInvalid(t *testing.T) {
 	dir := t.TempDir()
 	var recs []*frames.Record
@@ -119,6 +121,7 @@ func TestNoPrepareOnInvalid(t *testing.T) {
 	outcome("r3", frame("r3", "in", "0x12", ppH), 13) // r3:1 PASS
 	outcome("r3", frame("r3", "in", "0x12", ppH), 15)
 	frame("r3", "out", "0x13", prepH2r0)
+	add(&frames.Record{Type: "scheduler_trace", ClockSource: "unavailable"}, "r4").TWall = "1970-01-01T00:00:00Z"
 	frame("r4", "out", "0x13", prepH2r1)
 	add(&frames.Record{Type: "dropped"}, "r5")
 	frame("r5", "out", "0x13", prepH2r1)
