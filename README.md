@@ -142,6 +142,13 @@ Time comparisons use the monotonic clock of one node: a measured duration
 `d` against an expected `t` passes within `[t, t + sched]`, fails beyond a
 further `margin`, and is `CLOCK_UNCERTAINTY` in between.
 
+A machine that stands still holds up the timers of all its nodes. With
+`--clock-model shared-host`, a round timer that expired too late is
+`OBSERVER_SCOPE` when none of the nodes recorded an event from the deadline
+until `sched + margin` before the expiry, and at least two nodes ran all
+that time. One record of any node in that time, or a single node in the
+input, leaves it a failure.
+
 For a timer restored after WAL replay, its arm event is written after the
 timer is scheduled. When the event supplies `deadline_mono_ns`, the round
 timeout and first ROUND-CHANGE checks use its logical origin only after
