@@ -3,7 +3,7 @@
 // reference (wbft-spec A-02 §8.2, WBFT-CRYPTO-013, WBFT-CRYPTO-014): the
 // signature is R || S || V, 65 bytes, with V below 4; R and S lie in
 // [1, n-1]; a high S is accepted. The inspector only reads public data, so
-// the arithmetic is plain math/big and not constant-time.
+// the arithmetic is not constant-time.
 package secp256k1
 
 import (
@@ -36,39 +36,29 @@ var ErrInvalidSignature = errors.New("secp256k1: invalid signature")
 
 // point is a point in Jacobian coordinates (x/z², y/z³); z = 0 is the point
 // at infinity.
-type point struct{ x, y, z *big.Int }
+type point struct{ x, y, z field }
 
-func infinity() point { return point{new(big.Int), new(big.Int), new(big.Int)} }
+func (a point) isInfinity() bool { return a.z.isZero() }
 
-func (a point) isInfinity() bool { return a.z.Sign() == 0 }
-
-func mod(v *big.Int) *big.Int { return v.Mod(v, p) }
-
-func mul(a, b *big.Int) *big.Int { return mod(new(big.Int).Mul(a, b)) }
-
-func sub(a, b *big.Int) *big.Int { return mod(new(big.Int).Sub(a, b)) }
-
-// double is dbl-2009-l for a = 0.
-func double(a point) point {
-	if a.isInfinity() || a.y.Sign() == 0 {
-		return infinity()
-	}
+// double is dbl-2009-l for a = 0. It keeps the point at infinity.
+func (a point) double() point {
 	A := mul(a.x, a.x)
 	B := mul(a.y, a.y)
 	C := mul(B, B)
-	t := new(big.Int).Add(a.x, B)
-	D := sub(mul(t, t), new(big.Int).Add(A, C))
-	D = mod(D.Lsh(D, 1))
-	E := mod(new(big.Int).Mul(A, big.NewInt(3)))
-	F := mul(E, E)
-	x3 := sub(F, new(big.Int).Lsh(D, 1))
-	y3 := sub(mul(E, sub(D, x3)), new(big.Int).Lsh(C, 3))
-	z3 := mod(new(big.Int).Lsh(mul(a.y, a.z), 1))
-	return point{x3, y3, z3}
+	t := add(a.x, B)
+	D := sub(mul(t, t), add(A, C))
+	D = add(D, D)
+	E := add(add(A, A), A)
+	x3 := sub(mul(E, E), add(D, D))
+	C = add(C, C) // 2C
+	C = add(C, C) // 4C
+	y3 := sub(mul(E, sub(D, x3)), add(C, C))
+	z3 := mul(a.y, a.z)
+	return point{x3, y3, add(z3, z3)}
 }
 
-// add is add-2007-bl.
-func add(a, b point) point {
+// plus is add-2007-bl.
+func (a point) plus(b point) point {
 	switch {
 	case a.isInfinity():
 		return b
@@ -79,31 +69,33 @@ func add(a, b point) point {
 	u1, u2 := mul(a.x, z2z2), mul(b.x, z1z1)
 	s1, s2 := mul(mul(a.y, b.z), z2z2), mul(mul(b.y, a.z), z1z1)
 	h := sub(u2, u1)
-	r := mod(new(big.Int).Lsh(sub(s2, s1), 1))
-	if h.Sign() == 0 {
-		if r.Sign() == 0 {
-			return double(a)
+	r := sub(s2, s1)
+	r = add(r, r)
+	if h.isZero() {
+		if r.isZero() {
+			return a.double()
 		}
-		return infinity()
+		return point{}
 	}
-	i := mod(new(big.Int).Lsh(h, 1))
+	i := add(h, h)
 	i = mul(i, i)
 	j := mul(h, i)
 	v := mul(u1, i)
-	x3 := sub(sub(mul(r, r), j), new(big.Int).Lsh(v, 1))
-	y3 := sub(mul(r, sub(v, x3)), new(big.Int).Lsh(mul(s1, j), 1))
-	zs := new(big.Int).Add(a.z, b.z)
-	z3 := mul(sub(mul(zs, zs), new(big.Int).Add(z1z1, z2z2)), h)
+	x3 := sub(sub(mul(r, r), j), add(v, v))
+	y3 := mul(s1, j)
+	y3 = sub(mul(r, sub(v, x3)), add(y3, y3))
+	zs := add(a.z, b.z)
+	z3 := mul(sub(mul(zs, zs), add(z1z1, z2z2)), h)
 	return point{x3, y3, z3}
 }
 
-// scalarMult returns k·a by double and add.
-func scalarMult(a point, k *big.Int) point {
-	r := infinity()
+// times returns k·a by double and add.
+func (a point) times(k *big.Int) point {
+	var r point
 	for i := k.BitLen() - 1; i >= 0; i-- {
-		r = double(r)
+		r = r.double()
 		if k.Bit(i) == 1 {
-			r = add(r, a)
+			r = r.plus(a)
 		}
 	}
 	return r
@@ -111,9 +103,9 @@ func scalarMult(a point, k *big.Int) point {
 
 // affine returns the affine coordinates of a finite point.
 func (a point) affine() (x, y *big.Int) {
-	zi := new(big.Int).ModInverse(a.z, p)
+	zi := newField(new(big.Int).ModInverse(a.z.big(), p))
 	zi2 := mul(zi, zi)
-	return mul(a.x, zi2), mul(a.y, mul(zi2, zi))
+	return mul(a.x, zi2).big(), mul(a.y, mul(zi2, zi)).big()
 }
 
 // signature is an argument of Recover, and signer its result.
@@ -170,15 +162,16 @@ func recoverSigner(hash [32]byte, sig []byte) ([20]byte, error) {
 	if x.Cmp(p) >= 0 {
 		return addr, ErrInvalidSignature
 	}
-	alpha := mod(new(big.Int).Add(new(big.Int).Exp(x, big.NewInt(3), p), big.NewInt(7)))
-	y := new(big.Int).Exp(alpha, sqrtExp, p)
-	if mul(y, y).Cmp(alpha) != 0 {
+	fx := newField(x)
+	alpha := add(mul(mul(fx, fx), fx), field{7})
+	y := new(big.Int).Exp(alpha.big(), sqrtExp, p)
+	if fy := newField(y); mul(fy, fy) != alpha {
 		return addr, ErrInvalidSignature
 	}
 	if y.Bit(0) != uint(v&1) {
 		y.Sub(p, y)
 	}
-	R := point{x, y, big.NewInt(1)}
+	R := point{fx, newField(y), field{1}}
 	// Q = r⁻¹ (s·R − e·G).
 	e := new(big.Int).SetBytes(hash[:])
 	e.Mod(e, n)
@@ -187,7 +180,7 @@ func recoverSigner(hash [32]byte, sig []byte) ([20]byte, error) {
 	u1.Mod(u1, n)
 	u2 := new(big.Int).Mul(s, rInv)
 	u2.Mod(u2, n)
-	q := add(scalarMult(point{gx, gy, big.NewInt(1)}, u1), scalarMult(R, u2))
+	q := point{newField(gx), newField(gy), field{1}}.times(u1).plus(R.times(u2))
 	if q.isInfinity() {
 		return addr, ErrInvalidSignature
 	}
