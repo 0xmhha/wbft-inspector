@@ -113,7 +113,9 @@ type Record struct {
 	// dropped
 	Count *uint64 `json:"count"`
 
-	present map[string]bool // the top-level fields the line has
+	// present holds the top-level fields the line has. Records share it:
+	// it is read only.
+	present map[string]bool
 }
 
 // Dedup is a received frame's hits in the node's two dedup caches before
@@ -222,6 +224,7 @@ func (d *Dump) read(path string) error {
 	d.Files = append(d.Files, name)
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	data := newSharedData()
 	for line := 1; sc.Scan(); line++ {
 		b := bytes.TrimSpace(sc.Bytes())
 		if len(b) == 0 {
@@ -258,13 +261,69 @@ func (d *Dump) read(path string) error {
 			d.Malformed = append(d.Malformed, fmt.Sprintf("%s:%d: %v", name, line, err))
 			continue
 		}
-		r.present = map[string]bool{}
-		for k := range fields {
-			r.present[k] = true
-		}
+		data.share(r, fields)
 		d.Records = append(d.Records, r)
 	}
 	return sc.Err()
+}
+
+// sharedData holds the data that the records of a file have in common. A
+// file has hundreds of thousands of records, but a few sets of fields, one
+// node and run, a few peers, and each message in several records.
+type sharedData struct {
+	bits    map[string]uint64 // field name -> its bit in the key of sets
+	sets    map[uint64]map[string]bool
+	strings map[string]string
+}
+
+func newSharedData() *sharedData {
+	return &sharedData{bits: map[string]uint64{}, sets: map[uint64]map[string]bool{}, strings: map[string]string{}}
+}
+
+// share sets the fields r has and replaces its repeated values by the
+// copies of earlier records.
+func (d *sharedData) share(r *Record, fields map[string]json.RawMessage) {
+	r.present = d.set(fields)
+	for _, s := range []*string{&r.Type, &r.Node, &r.Run, r.Peer, &r.PeerID, &r.Code, &r.DedupKey, &r.Payload} {
+		if s == nil || *s == "" {
+			continue
+		}
+		if x, ok := d.strings[*s]; ok {
+			*s = x
+		} else {
+			d.strings[*s] = *s
+		}
+	}
+}
+
+// set returns the names of fields. Lines with the same names get the same
+// set, except those with a name after the first 64 of the file.
+func (d *sharedData) set(fields map[string]json.RawMessage) map[string]bool {
+	var key uint64
+	known := true
+	for name := range fields {
+		b, ok := d.bits[name]
+		if !ok && len(d.bits) == 64 {
+			known = false
+			break
+		}
+		if !ok {
+			b = 1 << len(d.bits)
+			d.bits[name] = b
+		}
+		key |= b
+	}
+	if s := d.sets[key]; known && s != nil {
+		return s
+	}
+	s := make(map[string]bool, len(fields))
+	for name := range fields {
+		s[name] = true
+	}
+	if known {
+		d.sets[key] = s
+	}
+	return s
 }
 
 // Value sets of the format.

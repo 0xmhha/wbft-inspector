@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -342,6 +343,43 @@ func TestValidateAcceptsEveryCloseCause(t *testing.T) {
 				t.Fatalf("problems %q", res.Problems)
 			}
 		})
+	}
+}
+
+// TestRecordsShareFieldSets: records with the same fields share one set, and
+// a set holds the names of its line, also in a file with more than 64 names.
+func TestRecordsShareFieldSets(t *testing.T) {
+	d := newSharedData()
+	line := func(names ...string) (*Record, map[string]json.RawMessage) {
+		f := map[string]json.RawMessage{}
+		for _, n := range names {
+			f[n] = json.RawMessage("1")
+		}
+		r := &Record{}
+		d.share(r, f)
+		return r, f
+	}
+	var all []string
+	for i := range 70 {
+		all = append(all, fmt.Sprintf("f%d", i))
+	}
+	lines := [][]string{{"a", "b"}, {"b", "a"}, {"a"}, {}, {"a", "b", "c"}, all, {"a", "b"}}
+	for _, n := range all {
+		lines = append(lines, []string{n})
+	}
+	for i, names := range lines {
+		r, f := line(names...)
+		if len(r.present) != len(f) {
+			t.Errorf("%v: %d names, want %d", names, len(r.present), len(f))
+		}
+		for n := range f {
+			if !r.Has(n) {
+				t.Errorf("%v: %s is missing", names, n)
+			}
+		}
+		if i == 4 && len(d.sets) != 4 {
+			t.Errorf("%d sets, want one for each of a+b, a, none and a+b+c", len(d.sets))
+		}
 	}
 }
 
