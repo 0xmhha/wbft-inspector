@@ -31,7 +31,7 @@ func retainedTimingSources(in *Inputs) map[[2]string]*schedulerView {
 	seen := map[[2]string]bool{}
 	for _, dump := range in.Frames {
 		sources, problems := frames.SchedulerSources(dump)
-		valid := len(problems) == 0 && len(frames.Validate(dump).Problems) == 0
+		valid := len(problems) == 0 && len(dump.Validated().Problems) == 0
 		for _, source := range sources {
 			key := [2]string{source.Declaration.Node, source.Declaration.Run}
 			if seen[key] {
