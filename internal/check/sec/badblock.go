@@ -66,23 +66,20 @@ type sentVote struct {
 
 // ownRecords are the records of the nodes' votes and acceptances.
 type ownRecords struct {
-	sends   map[[2]string]*events.Event   // node, payload hash: the first broadcast
-	accepts map[[4]string][]*events.Event // node, sequence, round, digest
+	sends   map[[2]string]*events.Event // node, payload hash: the first broadcast
+	accepts map[check.Acceptance][]*events.Event
 }
 
 func readOwnRecords(in *check.Inputs) ownRecords {
-	o := ownRecords{map[[2]string]*events.Event{}, map[[4]string][]*events.Event{}}
+	o := ownRecords{map[[2]string]*events.Event{}, check.Acceptances(in)}
 	for _, r := range in.Events.Runs {
 		for _, e := range r.Events {
-			switch {
-			case e.Kind == "SEND" && e.Str("cause") == "broadcast":
-				k := [2]string{e.Node, strings.TrimPrefix(strings.ToLower(e.Str("payload_sha256")), "0x")}
-				if o.sends[k] == nil {
-					o.sends[k] = e
-				}
-			case e.Kind == "PREPREPARE_ACCEPT" && e.View != nil:
-				k := [4]string{e.Node, e.View.Seq, e.View.Round, strings.ToLower(e.Str("digest"))}
-				o.accepts[k] = append(o.accepts[k], e)
+			if e.Kind != "SEND" || e.Str("cause") != "broadcast" {
+				continue
+			}
+			k := [2]string{e.Node, strings.TrimPrefix(strings.ToLower(e.Str("payload_sha256")), "0x")}
+			if o.sends[k] == nil {
+				o.sends[k] = e
 			}
 		}
 	}
@@ -138,7 +135,7 @@ func (c noReprepareBadBlock) Run(_ context.Context, in *check.Inputs, out check.
 				if s := own.sends[[2]string{node, v.r.Payload}]; s != nil && b.Before(s) || s == nil && !v.at.After(b.At) {
 					continue
 				}
-				accepted := own.accepts[[4]string{node, v.seq, v.round, v.hash}]
+				accepted := own.accepts[check.Acceptance{Node: node, Seq: v.seq, Round: v.round, Digest: v.hash}]
 				first := &fail
 				switch {
 				case b.Lapsed(bs, v.at):

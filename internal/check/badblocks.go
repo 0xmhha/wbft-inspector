@@ -71,6 +71,23 @@ func (b *BadBlock) Before(e *events.Event) bool {
 	return err == nil && at.Before(b.At)
 }
 
+// Acceptance names a proposal that a node accepted.
+type Acceptance struct{ Node, Seq, Round, Digest string }
+
+// Acceptances returns the PREPREPARE_ACCEPT records of the nodes.
+func Acceptances(in *Inputs) map[Acceptance][]*events.Event {
+	out := map[Acceptance][]*events.Event{}
+	for _, r := range in.Events.Runs {
+		for _, e := range r.Events {
+			if e.Kind == "PREPREPARE_ACCEPT" && e.View != nil {
+				k := Acceptance{e.Node, e.View.Seq, e.View.Round, strings.ToLower(e.Str("digest"))}
+				out[k] = append(out[k], e)
+			}
+		}
+	}
+	return out
+}
+
 // Lapsed reports whether, by time t, the node had recorded BadRetention bad
 // blocks above b's height, so that b's record may have been dropped.
 func (b *BadBlock) Lapsed(all []*BadBlock, t time.Time) bool {

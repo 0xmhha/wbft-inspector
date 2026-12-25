@@ -26,9 +26,13 @@ import (
 //   - r3: the same rejected at P1, the type check: PASS;
 //   - r4: the same accepted (row 15): FAIL;
 //   - r5: the same without a rejection record: OBSERVER_SCOPE;
-//   - r6: the node's own ownDiff proposal and its PREPARE for it: FAIL;
+//   - r6: the node's own ownDiff proposal, accepted after the record, and
+//     its PREPARE for it: FAIL;
 //   - r7: ppGas, a block not recorded as bad: no instance (ppDiff carries
 //     the block of ownDiff, so it would count).
+//
+// TestBadBlockProposalAcceptedBefore covers proposals accepted before the
+// record.
 //
 // The records are stamped at the start of every hour, so each run's frames
 // come after them. A copy received before the record is left out; without
@@ -83,6 +87,8 @@ func TestBadBlockProposal(t *testing.T) {
 		}
 		evs = append(evs, &events.Event{Input: "in-3", Line: i + 1, Node: node, Run: "r0", Seq: uint64(i + 1), TWall: at("r0", 1), Kind: "IMPORT_FAIL", F: f})
 	}
+	evs = append(evs, &events.Event{Input: "in-3", Line: 3, Node: node, Run: "r0", Seq: 3, TMono: 1, TWall: at("r6", 2), Kind: "PREPREPARE_ACCEPT",
+		View: &events.View{Seq: "2", Round: "0"}, F: map[string]json.RawMessage{"digest": json.RawMessage(`"` + p["ownDiff"][0] + `"`)}})
 	// r0 holds a copy received before the records: left out.
 	outcome("r0", frame("r0", "in", "0x12", "ppOk", 0), 15, 0)
 	for _, run := range []string{"r1", "r2", "r3", "r4", "r5"} {
@@ -122,7 +128,7 @@ func TestBadBlockProposal(t *testing.T) {
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("instances\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
-	if ev := got[5].Evidence; len(ev) != 3 || ev[1].FrameID != "r6:2" || ev[2].Line != 2 {
+	if ev := got[5].Evidence; len(ev) != 3 || ev[1].Line != 3 || ev[2].Line != 2 {
 		t.Fatalf("own proposal evidence %+v", ev)
 	}
 	if !strings.Contains(got[1].Message, "after the bad-block check") {
@@ -143,5 +149,80 @@ func TestBadBlockProposal(t *testing.T) {
 	in.Events = &events.Set{}
 	if err := c.Run(context.Background(), in, &got); err != nil || len(got) != 0 {
 		t.Fatalf("without bad blocks: %d instances, %v", len(got), err)
+	}
+}
+
+// TestBadBlockProposalAcceptedBefore: the node accepted its proposal
+// ownDiff and sent its PREPARE, then the import of the block failed. The
+// frames are recorded after the write, here after the bad-block record, and
+// a rejection record of the block comes from a later view.
+//   - accepted in a step that began before the record: no instance;
+//   - accepted after it: FAIL;
+//   - without an acceptance in the events: MISSING_DATA.
+func TestBadBlockProposalAcceptedBefore(t *testing.T) {
+	p := payloads(t)
+	dir := t.TempDir()
+	at := func(s int) string {
+		return time.Date(2026, 10, 12, 1, 0, s, 0, time.UTC).Format(time.RFC3339Nano)
+	}
+	var recs []*frames.Record
+	for i, f := range [][2]string{{"0x12", "ownDiff"}, {"0x13", "ownDiffPrep"}} {
+		b, err := hex.DecodeString(p[f[1]][1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(b)
+		h := hex.EncodeToString(sum[:])
+		if err := os.MkdirAll(filepath.Join(dir, "payloads", h[:2]), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "payloads", h[:2], h), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, &frames.Record{Type: "frame", Dir: "out", Code: f[0], Payload: h, Outcome: "PENDING",
+			Node: node, Run: "r1", File: "frames-r1.jsonl", Seq: uint64(i + 1), TWall: at(3)})
+	}
+	event := func(kind string, seq uint64, mono int64, fields map[string]any) *events.Event {
+		f := map[string]json.RawMessage{}
+		for k, v := range fields {
+			f[k], _ = json.Marshal(v)
+		}
+		return &events.Event{Input: "in-3", Line: int(seq), Node: node, Run: "r1", Seq: seq, TMono: mono, TWall: at(2), Kind: kind, F: f}
+	}
+	hash := p["ownDiff"][0]
+	bad := event("IMPORT_FAIL", 2, 20, map[string]any{"number": "2", "hash": hash, "path": "sealed_locally", "recorded_bad": true})
+	accept := func(seq uint64, mono int64) *events.Event {
+		e := event("PREPREPARE_ACCEPT", seq, mono, map[string]any{"digest": hash})
+		e.View = &events.View{Seq: "2", Round: "0"}
+		return e
+	}
+	rejAt, _ := time.Parse(time.RFC3339Nano, at(4))
+	rejs := []*rejections.Set{{Node: node, Records: []*rejections.Record{{Input: "in-2", Node: node, Line: 1, Number: "2", Hash: hash, Step: "P2",
+		Path: "preprepare", Time: at(4), At: rejAt}}}}
+	c := badBlockProposal{check.Base{ID: "hdr.bad_block_proposal_reject"}}
+	for _, tt := range []struct {
+		name string
+		evs  []*events.Event
+		want string
+	}{
+		{"accepted before the record", []*events.Event{accept(1, 10), bad}, ""},
+		{"accepted in a step that began before the record", []*events.Event{bad, accept(3, 10)}, ""},
+		{"accepted after the record", []*events.Event{bad, accept(3, 30)}, "FAIL "},
+		{"accepted before and after the record", []*events.Event{accept(1, 10), bad, accept(3, 30)}, "FAIL "},
+		{"no acceptance", []*events.Event{bad}, "CANNOT_DECIDE MISSING_DATA"},
+	} {
+		in := &check.Inputs{Events: &events.Set{Runs: []*events.Run{{Node: node, ID: "r1", Input: "in-3", Events: tt.evs}}},
+			Frames: []*frames.Dump{{Input: "in-1", Dir: dir, Records: recs}}, Rejections: rejs}
+		var got sink
+		if err := c.Run(context.Background(), in, &got); err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, i := range got {
+			lines = append(lines, string(i.Verdict)+" "+string(i.Reason))
+		}
+		if s := strings.Join(lines, ", "); s != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, s, tt.want)
+		}
 	}
 }

@@ -925,10 +925,11 @@ With the event stream as well, WBFT-HDR-061 (a node rejects a proposal
 whose hash it recorded as a bad block, at P2, before any check but the
 type check). The bad blocks are the node's `IMPORT_FAIL` records with
 `recorded_bad`. Each PRE-PREPARE of such a block that the node received
-after the record, or proposed itself, fails when the node accepted it
-or rejected it at a step after P2. It passes when the node rejected it at
-P1 or P2. A proposal after ten higher bad blocks were recorded is left
-out, since the record may have been dropped.
+after the record, or proposed itself, fails when the node accepted it after
+the record or rejected it at a step after P2. It passes when the node
+rejected it at P1 or P2. A proposal of a view that the node had accepted
+before the record is left out. So is a proposal after ten higher bad blocks
+were recorded, since the record may have been dropped.
 From the event stream alone, chapter A-09: WBFT-APP-100 (after a finalized
 block fails import, consensus does not decide it again at the same height
 and goes on through a ROUND-CHANGE started by its round timer). The
