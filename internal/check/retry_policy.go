@@ -84,9 +84,6 @@ func newRetryPolicyIndex(in *Inputs) *retryPolicyIndex {
 			}
 			state.source = state.source || len(r.RoundChangeRetrySource) > 0
 			p.frames[key] = state
-			code, codeErr := strconv.ParseUint(r.Code, 0, 64)
-			anchor := retryFrameAnchor{scope: key, current: ((codeErr == nil && code == 0x15 || r.Code == "") && (r.Cause == "retry" || r.Cause == "")) || len(r.RoundChangeRetrySource) > 0}
-			p.anchors[retryFrameKey{r.Node, r.Input, fmt.Sprintf("frame:%s:%d", r.Run, r.Seq)}] = anchor
 		}
 	}
 	for scope, state := range p.events {
@@ -99,7 +96,28 @@ func newRetryPolicyIndex(in *Inputs) *retryPolicyIndex {
 			p.known[[2]string{scope.node, scope.run}] = true
 		}
 	}
+	p.anchor(in)
 	return p
+}
+
+// anchor indexes the frame records of the runs with a policy declaration or
+// a source marker. The instances of other runs stay as they are, and a dump
+// holds hundreds of thousands of records.
+func (p *retryPolicyIndex) anchor(in *Inputs) {
+	if len(p.known) == 0 {
+		return
+	}
+	for _, dump := range in.Frames {
+		for _, r := range dump.Records {
+			if !p.known[[2]string{r.Node, r.Run}] {
+				continue
+			}
+			code, codeErr := strconv.ParseUint(r.Code, 0, 64)
+			p.anchors[retryFrameKey{r.Node, r.Input, fmt.Sprintf("frame:%s:%d", r.Run, r.Seq)}] = retryFrameAnchor{
+				scope:   retryPolicyScope{r.Node, r.Run, r.Input},
+				current: ((codeErr == nil && code == 0x15 || r.Code == "") && (r.Cause == "retry" || r.Cause == "")) || len(r.RoundChangeRetrySource) > 0}
+		}
+	}
 }
 func retryAffected(req string) bool {
 	return slices.Contains(PublicBehaviours["round_change_retry"], req)
