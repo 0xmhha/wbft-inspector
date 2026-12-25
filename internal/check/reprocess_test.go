@@ -118,6 +118,20 @@ func TestFuturePreprepareReprocess(t *testing.T) {
 			"peer": "0x8cfa211236457d10adb726260b959857b66a82a5", "row": json.Number("5"), "via": "direct"})
 		undecided(t, decide(t, r), verdict.ObserverScope)
 	})
+	// A correct node: the height ended with a block from a peer while the
+	// expiry waited in the queue, and the node had accepted no PRE-PREPARE
+	// yet. The result for the PRE-PREPARE is OK, and nothing is voted for.
+	t.Run("processed again in the next sequence", func(t *testing.T) {
+		r := remove(t, reprocessed(t, 0), "149", "150", "151", "152", "153")
+		r = set(t, set(t, r, "155", "check", "EXTRA_SEAL"), "155", "row", json.Number("8"))
+		wantVerdict(t, decide(t, r), verdict.Pass, req)
+	})
+	// A correct node that was killed: the outcome is the last record of its
+	// step, so the records before it can be the last ones of the stream.
+	t.Run("the stream ends in the step of the processing", func(t *testing.T) {
+		r := reprocessed(t, 0)
+		undecided(t, decide(t, r[:index(t, r, "154")]), verdict.MissingData)
+	})
 	t.Run("a stale expiry is left out", func(t *testing.T) {
 		r := reprocessed(t, 0)
 		for _, x := range r {

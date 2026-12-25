@@ -29,6 +29,10 @@ func init() {
 // PRE-PREPARE.
 //
 //   - An outcome other than ACCEPT passes: the node processed it again.
+//     So does an ACCEPT of the class EXTRA_SEAL: the node was in the next
+//     sequence already and held no proposal of the one before, so the
+//     result is OK without an acceptance (WBFT-SM-063), and no PREPARE is
+//     due.
 //   - An ACCEPT passes with an own PREPARE broadcast and a relay of the
 //     PRE-PREPARE (a relay SEND or the relay plan RELAY_TARGETS) in that
 //     step. A missing PREPARE fails unless the signer refused it or the
@@ -40,7 +44,9 @@ func init() {
 //     later either, and is undecided (OBSERVER_SCOPE) when it holds one in
 //     a later step: the stream does not show whether the inputs before it
 //     were queued before the expiry. An expiry after which the engine
-//     stopped, or the stream ended, before another step is undecided.
+//     stopped, or the stream ended, before the next step was over is
+//     undecided: the outcome is the last record of a step, and a node that
+//     is killed leaves the records before it.
 type futureReprocess struct{ check.Base }
 
 func (c futureReprocess) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -65,7 +71,7 @@ func (c futureReprocess) Run(_ context.Context, in *check.Inputs, out check.Emit
 			return e.View.Equal(x.View)
 		}
 		what := fmt.Sprintf("future timer gen %d of %s expired", gen(e), e.View)
-		next, j, stopped := *e.Step+1, -1, false
+		next, j, stopped, over := *e.Step+1, -1, false, false
 		for k := i + 1; k < len(r.Events); k++ {
 			x := r.Events[k]
 			if x.Kind == "ENGINE_STOP" || x.Kind == "ENGINE_START" {
@@ -78,6 +84,7 @@ func (c futureReprocess) Run(_ context.Context, in *check.Inputs, out check.Emit
 			if j < 0 {
 				j = k // the first record of a later step
 			}
+			over = over || *x.Step > next
 			if reprocess(x) {
 				if *x.Step != next {
 					out.Emit(check.Undecided(req, e, verdict.ObserverScope, fmt.Sprintf(
@@ -93,6 +100,8 @@ func (c futureReprocess) Run(_ context.Context, in *check.Inputs, out check.Emit
 			out.Emit(check.Undecided(req, e, verdict.ObserverScope, what+"; the engine stopped before it processed another input"))
 		case j < 0:
 			out.Emit(check.Undecided(req, e, verdict.MissingData, what+"; the stream ends before the next input"))
+		case !over:
+			out.Emit(check.Undecided(req, e, verdict.MissingData, what+"; the engine run ends before the next step is over", r.Events[j]))
 		case len(r.Lost) > 0:
 			out.Emit(check.Undecided(req, e, verdict.MissingData, what+"; no processing of the deferred PRE-PREPARE recorded, and the stream lost records"))
 		default:
@@ -106,7 +115,7 @@ func (c futureReprocess) Run(_ context.Context, in *check.Inputs, out check.Emit
 // processed again.
 func (c futureReprocess) accepted(req string, e *events.Event, r *events.Run, k int, what string, member check.Member, out check.Emitter) {
 	o := r.Events[k]
-	if o.Str("outcome") != "ACCEPT" {
+	if o.Str("outcome") != "ACCEPT" || o.Str("check") == "EXTRA_SEAL" {
 		out.Emit(check.Pass(req, e, fmt.Sprintf("%s; the deferred PRE-PREPARE was processed again in the next step: %s (check %s)", what, o.Str("outcome"), o.Str("check")), o))
 		return
 	}
