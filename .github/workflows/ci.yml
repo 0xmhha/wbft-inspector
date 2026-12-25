@@ -112,7 +112,8 @@ jobs:
 
   e2e-node-options:
     # The bundle once per wbft node option, enabled and declared on every
-    # node (seed 1): no requirement may fail. It takes about as long as the
+    # node (seed 1): no requirement may fail, and the journal of every node
+    # must export and be read without an error. It takes about as long as the
     # job e2e, so it runs on its own; make e2e runs both parts.
     name: end to end (node options)
     runs-on: ubuntu-latest

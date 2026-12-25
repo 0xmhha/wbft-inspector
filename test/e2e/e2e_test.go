@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -113,12 +114,14 @@ func exportFrames(t *testing.T, journalBin, journals, dir string, sc sim.Scenari
 		}
 		o := filepath.Join(dir, filepath.Base(n))
 		cmd := exec.Command(journalBin, "export", "--format", "r01", "--dir", n, "--out", o)
+		var msg bytes.Buffer
+		cmd.Stderr = &msg
 		b, err := cmd.Output()
 		var res struct {
 			Runs []json.RawMessage `json:"runs"`
 		}
 		if err != nil || json.Unmarshal(b, &res) != nil {
-			t.Fatalf("export the journal of %s: %v\n%s", filepath.Base(n), err, b)
+			t.Fatalf("%s: export the journal of %s: %v\n%s%s", sc.Name, filepath.Base(n), err, msg.Bytes(), b)
 		}
 		if len(res.Runs) == 0 {
 			empty++

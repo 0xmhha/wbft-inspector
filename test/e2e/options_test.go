@@ -104,11 +104,13 @@ type optionReport struct {
 	} `json:"observations"`
 }
 
-func checkStreams(t *testing.T, bin string, dir string, p sim.Params) optionReport {
+// checkStreams checks the event streams in dir, with more arguments of the
+// command if there are any, and returns the report, which must hold no error.
+func checkStreams(t *testing.T, bin string, dir string, p sim.Params, more ...string) optionReport {
 	t.Helper()
 	out := filepath.Join(dir, "report.json")
-	cmd := exec.Command(bin, "check", "--events", filepath.Join(dir, "events"), "--chain-config", chainConfig(t, dir, p), "--out", out)
-	_, _ = cmd.CombinedOutput()
+	args := []string{"check", "--events", filepath.Join(dir, "events"), "--chain-config", chainConfig(t, dir, p), "--out", out}
+	_, _ = exec.Command(bin, append(args, more...)...).CombinedOutput()
 	readReport(t, schema(t), out)
 	b, err := os.ReadFile(out)
 	if err != nil {
@@ -171,21 +173,42 @@ func TestNodeOptionsAreKnown(t *testing.T) {
 	}
 }
 
+// fullFrameScenarios are the scenarios whose frame dumps are checked against
+// every requirement for each node option. The signature checks make such a
+// check about ten times as long as all the other steps of a scenario, so it is
+// not made for the whole bundle. These three are short and together decide
+// every requirement that the dumps of the bundle add to the events.
+// TestSimulatorEvents checks the dumps of the whole bundle without an option.
+var fullFrameScenarios = []string{"partition_heal", "double_signer", "capped_timeout"}
+
 // TestSimulatorEventsWithNodeOptions runs the scenario bundle once per node
 // option, with the option enabled and declared on every node, and requires
 // that no requirement fails: a requirement an option changes is undecided
 // on its nodes, every other one is decided as for a node without it.
+//
+// An option can also change what a node records in its journal. The journal
+// of every node must therefore export, and the inspector must read every
+// record of the dumps without an error.
 func TestSimulatorEventsWithNodeOptions(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the bundle once per node option")
 	}
 	bls.SetParallelism(1)
-	bin := build(t, t.TempDir(), "./cmd/wbft-inspector", "wbft-inspector")
+	tools := t.TempDir()
+	bin := build(t, tools, "./cmd/wbft-inspector", "wbft-inspector")
+	journalBin := buildJournal(t, tools)
 	keys := testKeys()
+	bundle := scenarios(keys)
+	for _, name := range fullFrameScenarios {
+		if !slices.ContainsFunc(bundle, func(x sim.Template) bool { return x.Name == name }) {
+			t.Fatalf("no scenario %s in the bundle", name)
+		}
+	}
 	for _, name := range nodeOptions() {
 		imp, _ := consensus.ParseImprovement(name)
 		t.Run(name, func(t *testing.T) {
-			for _, tmpl := range scenarios(keys) {
+			t.Parallel()
+			for _, tmpl := range bundle {
 				sc := tmpl.Make(1, keys)
 				sc.Nodes = make([]sim.NodeSpec, len(sc.Validators))
 				for i := range sc.Nodes {
@@ -194,7 +217,8 @@ func TestSimulatorEventsWithNodeOptions(t *testing.T) {
 					sc.Nodes[i] = n
 				}
 				dir := t.TempDir()
-				res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: filepath.Join(dir, "events")})
+				journals := filepath.Join(dir, "journals")
+				res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: filepath.Join(dir, "events"), JournalDir: journals})
 				if err != nil {
 					t.Fatalf("%s: simulation: %v", tmpl.Name, err)
 				}
@@ -202,19 +226,42 @@ func TestSimulatorEventsWithNodeOptions(t *testing.T) {
 					t.Fatalf("%s: the simulator reports violations: %v", tmpl.Name, res.Violations)
 				}
 				declare(t, filepath.Join(dir, "events"), []string{name})
-				r := checkStreams(t, bin, dir, sc.Params)
-				for _, x := range r.Results {
-					if x.Verdict == "FAIL" {
-						t.Errorf("%s: %s FAIL: %s", tmpl.Name, x.Requirement, x.Violations[0].Message)
+				dumps, _ := exportFrames(t, journalBin, journals, filepath.Join(dir, "frames"), sc)
+				if len(dumps) == 0 {
+					t.Fatalf("%s: no node journal holds records", tmpl.Name)
+				}
+				var frames []string
+				for _, d := range dumps {
+					frames = append(frames, "--frames", d)
+				}
+				var reports []optionReport
+				if slices.Contains(fullFrameScenarios, tmpl.Name) {
+					reports = append(reports, checkStreams(t, bin, dir, sc.Params, frames...))
+				} else {
+					// The dumps are read completely for any selection of
+					// requirements; one keeps this run short.
+					reports = append(reports, checkStreams(t, bin, dir, sc.Params),
+						checkStreams(t, bin, dir, sc.Params, append(frames, "--checks", "WBFT-TIMER-011")...))
+				}
+				for _, r := range reports {
+					for _, x := range r.Results {
+						if x.Verdict == "FAIL" {
+							t.Errorf("%s: %s FAIL: %s", tmpl.Name, x.Requirement, x.Violations[0].Message)
+						}
+					}
+					for _, o := range r.Observations {
+						if o.Kind == "undecided_failure" {
+							t.Errorf("%s: %s undecided: %s", tmpl.Name, fmt.Sprint(o.Requirements), o.Note)
+						}
+					}
+					if r.Summary.ExitCode != 0 {
+						t.Errorf("%s: exit code %d", tmpl.Name, r.Summary.ExitCode)
 					}
 				}
-				for _, o := range r.Observations {
-					if o.Kind == "undecided_failure" {
-						t.Errorf("%s: %s undecided: %s", tmpl.Name, fmt.Sprint(o.Requirements), o.Note)
-					}
-				}
-				if r.Summary.ExitCode != 0 {
-					t.Errorf("%s: exit code %d", tmpl.Name, r.Summary.ExitCode)
+				// Each option leaves about 15 of these directories; the
+				// test removes them only at its end.
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})

@@ -959,8 +959,9 @@ checks the event streams of all nodes (no requirement may fail, every report
 must follow the schema), and runs every public vector against the wbft
 adapter. `WBFT_E2E_SEEDS` sets the number of seeds per scenario.
 `make e2e` runs two parts that CI runs as separate jobs:
-`make e2e-node-options` runs the bundle once per wbft node option, and
-`make e2e-without-node-options` runs every other end-to-end test.
+`make e2e-node-options` runs the bundle once per wbft node option, which
+includes the export of the journal of every node and the check of its dump,
+and `make e2e-without-node-options` runs every other end-to-end test.
 
 ## License
 
