@@ -1,6 +1,8 @@
 package report
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,5 +61,34 @@ func TestSummaryKeepsOutcomesApart(t *testing.T) {
 	line := s.Requirements.Line()
 	if line != "5 requirements: 1 passed, 1 failed, 2 could not be decided (1 of them partly passed), 1 not run" {
 		t.Errorf("line %q", line)
+	}
+}
+
+// TestRequiredUndecidedByName: a requirement that must be decided and is
+// not names its undecided instances, with node, reason and message.
+func TestRequiredUndecidedByName(t *testing.T) {
+	insts := []verdict.Instance{inst("WBFT-SM-012", "n1", "a", verdict.Pass)}
+	for i := range verdict.MaxUndecided + 3 {
+		x := inst("WBFT-SM-012", "n2", fmt.Sprintf("b%02d", i), verdict.CannotDecide)
+		x.Reason, x.Message = verdict.MissingData, "late"
+		insts = append(insts, x)
+	}
+	entries := []Entry{{ID: "WBFT-SM-011", Instances: insts[:1]}, {ID: "WBFT-SM-012", Instances: insts}, {ID: "WBFT-SM-013", Undecided: verdict.NotExercised},
+		{ID: "WBFT-SM-014", Instances: insts[1:3]}}
+	var results []Result
+	for _, e := range entries {
+		results = append(results, MakeResult(e))
+	}
+	s, problems := Summarize(results, entries, Policy{RequireDecided: []string{"WBFT-SM-011", "WBFT-SM-012", "WBFT-SM-013"}})
+	want := []string{"WBFT-SM-012: required to be decided, verdict CANNOT_DECIDE (PARTLY_DECIDED), 23 of 24 instances undecided"}
+	for i := range verdict.MaxUndecided {
+		want = append(want, fmt.Sprintf("WBFT-SM-012: undecided b%02d of node n2 (MISSING_DATA): late", i))
+	}
+	want = append(want, "WBFT-SM-012: 3 more undecided", "WBFT-SM-013: required to be decided, verdict CANNOT_DECIDE (NOT_EXERCISED)")
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(problems, "\n"), strings.Join(want, "\n"))
+	}
+	if s.ExitCode != ExitCoverage {
+		t.Errorf("exit %d", s.ExitCode)
 	}
 }

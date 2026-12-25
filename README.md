@@ -104,8 +104,10 @@ wbft-inspector check --events events/ --chain-config genesis.json --out report.j
 - `--checks` selects requirement IDs, priorities (`P0`, `P1`, `P2`, `V`) or
   checker-name globs (`timer.*`); the default is the whole catalog.
 - `--require-decided FILE` lists requirement IDs (one per line, `#` starts a
-  comment) that must end `PASS` or `FAIL`; otherwise the exit code is 2. Use
-  it to state which requirements a scenario must exercise.
+  comment) that must end `PASS` or `FAIL`; otherwise the exit code is 2, and
+  the errors of the report and the output name the undecided instances, up
+  to 20 per requirement. Use it to state which requirements a scenario must
+  exercise.
 - `--min-coverage R` sets the lowest share of passed instances a partly
   decided requirement may have (below it the exit code is 2).
 - `--fail-on` (default `critical,high,medium`), `--clock-model`,
