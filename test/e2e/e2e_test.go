@@ -132,6 +132,13 @@ func exportFrames(t *testing.T, journalBin, journals, dir string, sc sim.Scenari
 	return dumps, empty
 }
 
+// rejectionsOf returns the --rejections argument of the node with the frame
+// dump dump: its rejection store in stores (a sim.Output.RejectionsDir).
+func rejectionsOf(stores, dump string) string {
+	node := filepath.Base(dump)
+	return "0x" + node + "=" + filepath.Join(stores, node)
+}
+
 // writeBlocks writes the blocks of a chain from genesis as the block RLP
 // files that --blocks reads and returns their directory.
 func writeBlocks(t *testing.T, dir string, chain []*types.Block) string {
@@ -240,8 +247,9 @@ func scenarios(keys []sim.Validator) []sim.Template {
 
 // TestSimulatorEvents runs every scenario of the simulator, writes the event
 // streams and the message journals of all nodes, checks the streams with
-// the inspector together with the R-01 frame dumps of the journals and the
-// blocks of the run's chain, and requires that no requirement fails and
+// the inspector together with the R-01 frame dumps of the journals, the
+// rejection records of the nodes and the blocks of the run's chain, and
+// requires that no requirement fails and
 // that every report follows the schema. It prints which requirements of
 // A-05 and A-06 were decided.
 func TestSimulatorEvents(t *testing.T) {
@@ -260,8 +268,8 @@ func TestSimulatorEvents(t *testing.T) {
 			name := fmt.Sprintf("%s-%d", tmpl.Name, seed)
 			sc := tmpl.Make(seed, keys)
 			dir := t.TempDir()
-			evDir, jDir := filepath.Join(dir, "events"), filepath.Join(dir, "journals")
-			res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: evDir, JournalDir: jDir})
+			evDir, jDir, rDir := filepath.Join(dir, "events"), filepath.Join(dir, "journals"), filepath.Join(dir, "rejections")
+			res, err := sim.Run(context.Background(), sc, sim.Output{EventsDir: evDir, JournalDir: jDir, RejectionsDir: rDir})
 			if err != nil {
 				t.Fatalf("%s: simulation: %v", name, err)
 			}
@@ -280,7 +288,7 @@ func TestSimulatorEvents(t *testing.T) {
 				t.Fatalf("%s: no node journal holds records", name)
 			}
 			for _, f := range dumps {
-				args = append(args, "--frames", f)
+				args = append(args, "--frames", f, "--rejections", rejectionsOf(rDir, f))
 			}
 			frameRuns += len(dumps)
 			emptyJournals += empty
@@ -341,9 +349,10 @@ func TestSimulatorEvents(t *testing.T) {
 	// of the frame dump or of the blocks. The frame checkers (WBFT-SM-053,
 	// -035, -037, -054, -059, -062, -083, -084, -085, -087, WBFT-NET-011, -043) and the header checkers (WBFT-ENC-021,
 	// WBFT-HDR-011, WBFT-SM-003, -026, -047, -067, -086) need the dumps and
-	// the blocks. WBFT-SM-078 and -081 are observations of allowed behaviours
+	// the blocks. WBFT-APP-051 needs the dumps and the rejection records.
+	// WBFT-SM-078 and -081 are observations of allowed behaviours
 	// that the bundle shows.
-	for _, id := range []string{"WBFT-ENC-021", "WBFT-HDR-011", "WBFT-NET-011", "WBFT-NET-043", "WBFT-SM-003", "WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-026", "WBFT-SM-030", "WBFT-SM-035", "WBFT-SM-037", "WBFT-SM-039",
+	for _, id := range []string{"WBFT-APP-051", "WBFT-ENC-021", "WBFT-HDR-011", "WBFT-NET-011", "WBFT-NET-043", "WBFT-SM-003", "WBFT-SM-011", "WBFT-SM-013", "WBFT-SM-014", "WBFT-SM-020", "WBFT-SM-026", "WBFT-SM-030", "WBFT-SM-035", "WBFT-SM-037", "WBFT-SM-039",
 		"WBFT-SM-043", "WBFT-SM-046", "WBFT-SM-047", "WBFT-SM-048", "WBFT-SM-050", "WBFT-SM-053", "WBFT-SM-054", "WBFT-SM-057", "WBFT-SM-059", "WBFT-SM-062", "WBFT-SM-067", "WBFT-SM-077", "WBFT-SM-078", "WBFT-SM-081", "WBFT-SM-083", "WBFT-SM-084", "WBFT-SM-085",
 		"WBFT-SM-086", "WBFT-SM-087", "WBFT-SM-089", "WBFT-TIMER-002",
 		"WBFT-TIMER-003", "WBFT-TIMER-005", "WBFT-TIMER-006", "WBFT-TIMER-007", "WBFT-TIMER-010", "WBFT-TIMER-012",
