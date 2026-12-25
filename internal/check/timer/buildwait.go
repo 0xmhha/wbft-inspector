@@ -28,8 +28,10 @@ func init() {
 // reads its clock during the step and truncates the wait to milliseconds,
 // so the wait passes within the scheduling bound (--sched-ms) and one
 // millisecond of w, and fails beyond the margin (--margin-ms) past that;
-// between the two it is undecided (CLOCK_UNCERTAINTY). An entry whose head
-// time no input gives is undecided (MISSING_DATA).
+// between the two it is undecided (CLOCK_UNCERTAINTY), and so is a wait that
+// fails on the step's time but not on the wall clock as it was set to before
+// the next record. An entry whose head time no input gives is undecided
+// (MISSING_DATA).
 type buildWait struct{ check.Base }
 
 func (c buildWait) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -68,18 +70,28 @@ func (c buildWait) Run(_ context.Context, in *check.Inputs, out check.Emitter) e
 			return
 		}
 		bp := int64(in.Config.At(n).BlockPeriodSeconds)
-		want := (tp+bp)*1_000_000_000 - at
 		gotMs, _ := b.Int("wait_ms")
 		got := gotMs * 1_000_000
-		lo, hi := max(0, want-sched-1_000_000), max(0, want+sched)
-		v := verdict.CannotDecide
-		switch {
-		case got >= lo && got <= hi:
-			v = verdict.Pass
-		case got < lo-margin || got > hi+margin:
-			v = verdict.Fail
+		judge := func(at int64) (want int64, v verdict.Verdict) {
+			want = (tp+bp)*1_000_000_000 - at
+			lo, hi := max(0, want-sched-1_000_000), max(0, want+sched)
+			switch {
+			case got >= lo && got <= hi:
+				return want, verdict.Pass
+			case got < lo-margin || got > hi+margin:
+				return want, verdict.Fail
+			}
+			return want, verdict.CannotDecide
 		}
+		want, v := judge(at)
 		msg := fmt.Sprintf("entered %s at %s: build wait %d ms, Time(head) + BP = %d + %d s gives %d ms", e.View, b.TWall, gotMs, tp, bp, max(0, want)/1_000_000)
+		if v == verdict.Fail {
+			set := clockSetIn(in.Clock, r, i)
+			if _, after := judge(at + set); after != verdict.Fail {
+				v = verdict.CannotDecide
+				msg += "; " + setBy(set) + " before the next record"
+			}
+		}
 		out.Emit(check.New(req, e, v, verdict.ClockUncertainty, msg, b, head))
 	})
 	return nil

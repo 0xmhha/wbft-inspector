@@ -33,8 +33,11 @@ func init() {
 // before it fails. An early send after the node requested a build without
 // waiting for a round >= 1 of height h - 1 in the same run is undecided
 // (OBSERVER_SCOPE): the stream does not show which build the proposal came
-// from. A sequence whose head time no input gives is undecided
-// (MISSING_DATA), and a send within the margin CLOCK_UNCERTAINTY.
+// from. The node waits on its monotonic clock for a time computed when it
+// entered the view, so an early send is undecided (CLOCK_UNCERTAINTY) too
+// when the wall clock was set back in between and the send is not early on
+// the clock as it was before. A sequence whose head time no input gives is
+// undecided (MISSING_DATA), and a send within the margin CLOCK_UNCERTAINTY.
 type r0NotEarly struct{ check.Base }
 
 func (c r0NotEarly) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -95,13 +98,20 @@ func (c r0NotEarly) Run(_ context.Context, in *check.Inputs, out check.Emitter) 
 		bp := int64(in.Config.At(n).BlockPeriodSeconds)
 		due := (tp + bp) * 1_000_000_000
 		msg := fmt.Sprintf("round-0 PRE-PREPARE of %s sent at %s, Time(%s) + BP = %d + %d s", v, e.TWall, below, tp, bp)
+		early := func(at int64) bool { return at+sched < due-margin }
+		var set int64
+		if enter != nil && enter.View.Equal(v) {
+			set = clockSet(in.Clock, enter, e)
+		}
 		switch {
 		case at >= due:
 			out.Emit(check.Pass(req, e, msg, head))
 		case noWait[below] != nil:
 			out.Emit(check.Undecided(req, e, verdict.ObserverScope, msg+"; the node requested a build without waiting for round "+
 				noWait[below].Str("round")+" of height "+below+", which may have built this block", head, noWait[below]))
-		case at+sched < due-margin:
+		case early(at) && !early(at-set):
+			out.Emit(check.Undecided(req, e, verdict.ClockUncertainty, msg+"; "+setBy(set)+" after the node entered the view", head, enter))
+		case early(at):
 			out.Emit(check.Fail(req, e, msg+fmt.Sprintf(": %d ms early", (due-at)/1_000_000), head))
 		default:
 			out.Emit(check.Undecided(req, e, verdict.ClockUncertainty, msg+": early by less than the scheduling bound and the margin", head))

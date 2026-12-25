@@ -42,7 +42,8 @@ func gen(e *events.Event) int64 { g, _ := e.Int("gen"); return g }
 // match it within the clock tolerance. A machine that stands still holds up
 // the timers of all its nodes: a late expiry is undecided (OBSERVER_SCOPE)
 // when no node of the host recorded anything from the deadline until the
-// tolerance before the expiry.
+// tolerance before the expiry, and the wall clock, which the nodes' records
+// are compared by, was not set while the timer ran.
 type roundTimeout struct{ check.Base }
 
 func (c roundTimeout) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -148,7 +149,7 @@ func roundArms(in *check.Inputs, out check.Emitter, f func(e *events.Event, warn
 			case in.Clock.Timing(d, want) == verdict.Fail:
 				v = verdict.Fail
 				msg = fmt.Sprintf("round timer of %s expired %d ms after it was armed, round_timeout is %d ms", e.View, d/1_000_000, check.DurationMs(want))
-				if at, ok := wallNs(a.fire); ok {
+				if at, ok := wallNs(a.fire); ok && clockSet(in.Clock, e, a.fire) == 0 {
 					from, to := at-(d-want), at-int64((in.Clock.SchedMs+in.Clock.Margin)*1e6)
 					if host().silent(from, to) {
 						v, reason = verdict.CannotDecide, verdict.ObserverScope

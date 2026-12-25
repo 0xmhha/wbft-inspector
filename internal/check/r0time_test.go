@@ -1,6 +1,7 @@
 package check_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/0xmhha/wbft-inspector/internal/verdict"
@@ -26,6 +27,7 @@ func TestRoundZeroProposalTime(t *testing.T) {
 	t.Run("a proposal half a second early", func(t *testing.T) {
 		r := noRoundBuilds(t, loadRecs(t, "round-changes.jsonl"))
 		r = set(t, r, "104", "t_wall", "2023-11-14T22:13:36.500Z")
+		r = set(t, r, "104", "t_mono_ns", json.Number("16500000000"))
 		wantVerdict(t, decide(t, r), verdict.Fail, req)
 	})
 	t.Run("an early proposal after a build without waiting for round 3 of the height below", func(t *testing.T) {

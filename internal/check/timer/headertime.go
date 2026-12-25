@@ -36,6 +36,10 @@ func init() {
 // the interval reaches into that second and fails when it ends before it or
 // starts after it. A difference within the clock margin is undecided
 // (CLOCK_UNCERTAINTY).
+//
+// When the wall clock was set during the build, unix_now() lies in the
+// interval on the clock as it was before or on the clock as it is after: the
+// Time passes when it fits one of them and fails when it fits neither.
 type headerTime struct{ check.Base }
 
 func (c headerTime) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -91,6 +95,16 @@ func (c headerTime) Run(_ context.Context, in *check.Inputs, out check.Emitter) 
 			}
 			bp := int64(in.Config.At(n).BlockPeriodSeconds)
 			v, msg := judgeHeaderTime(b.time, tp+bp, ts, tf, margin)
+			if set := clockSet(in.Clock, s, e); set != 0 {
+				v, msg = judgeHeaderTime(b.time, tp+bp, ts, tf-set, margin)
+				w, after := judgeHeaderTime(b.time, tp+bp, ts+set, tf, margin)
+				if w == verdict.Pass || v == verdict.Fail {
+					v, msg = w, after
+				}
+				if v == verdict.CannotDecide {
+					msg += "; " + setBy(set) + " during the build"
+				}
+			}
 			msg = fmt.Sprintf("block %s: Time %d, Time(parent) + BP = %d + %d; %s", b.number, b.time, tp, bp, msg)
 			out.Emit(check.New(req, e, v, verdict.ClockUncertainty, msg, s, hdr, parent))
 		}

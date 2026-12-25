@@ -374,6 +374,21 @@ func TestExpiryOnStoppedHost(t *testing.T) {
 			}
 		})
 	}
+	// The wall clock is set forward by 3 s at 12 s, while the timer is late:
+	// the other node's record at 11 s keeps the time of the clock before.
+	forward := func(recs []rec, from int64) []rec {
+		for _, r := range recs {
+			if ns, _ := r["t_mono_ns"].(json.Number).Int64(); ns >= from*1_000_000 {
+				r["t_wall"] = start.Add(time.Duration(ns) + 3*time.Second).Format(time.RFC3339Nano)
+			}
+		}
+		return recs
+	}
+	for _, i := range outcomeOfFiles(t, forward(late(t), 12000), forward(other(b, 6000, 10000, 11000, 13500), 12000)).Instances["WBFT-TIMER-005"] {
+		if strings.Contains(i.Message, "expired 7000 ms") && i.Verdict != verdict.Fail {
+			t.Errorf("the other node recorded something before the clock was set: %s", i.Verdict)
+		}
+	}
 	// The node recorded something itself.
 	recs := late(t)
 	recs = insertAfter(t, recs, "11", "2", rec{"t_mono_ns": json.Number("12000000000"), "t_wall": "2023-11-14T22:13:32Z"})
