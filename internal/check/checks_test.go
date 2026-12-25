@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0xmhha/wbft-inspector/internal/catalog"
 	"github.com/0xmhha/wbft-inspector/internal/check"
@@ -114,6 +117,12 @@ func outcome(t *testing.T, recs []rec) *check.Outcome {
 // numbered on its own.
 func outcomeOfFiles(t *testing.T, files ...[]rec) *check.Outcome {
 	t.Helper()
+	return outcomeOnClock(t, "shared-host", files...)
+}
+
+// outcomeOnClock is outcomeOfFiles with a clock model.
+func outcomeOnClock(t *testing.T, model string, files ...[]rec) *check.Outcome {
+	t.Helper()
 	var paths []string
 	dir := t.TempDir()
 	for n, recs := range files {
@@ -148,7 +157,7 @@ func outcomeOfFiles(t *testing.T, files ...[]rec) *check.Outcome {
 		t.Fatal(err)
 	}
 	in := &check.Inputs{Events: set, Config: cfg, Given: map[check.Kind]bool{check.Events: true, check.ChainConfig: true},
-		Clock: check.Clock{Model: "shared-host", SchedMs: 100, Margin: 100}}
+		Clock: check.Clock{Model: model, SchedMs: 100, Margin: 100}}
 	sel := map[string]bool{}
 	for _, r := range catalog.Rows() {
 		sel[r.Requirement] = true
@@ -288,6 +297,90 @@ func TestEventMutationVerdicts(t *testing.T) {
 			// mutation remains a FAIL in TestMeasuredLiveTimerWithoutCancellationFails.
 			wantVerdict(t, res, c.want, c.expect...)
 		})
+	}
+}
+
+// TestExpiryOnStoppedHost: a machine that stands still for 3 s holds up the
+// timers of all its nodes. A round timer that expires late is a failure
+// unless no node recorded anything from the deadline (10.405 s) until the
+// tolerance (0.2 s) before the expiry (13.405 s).
+func TestExpiryOnStoppedHost(t *testing.T) {
+	start := time.Date(2023, 11, 14, 22, 13, 20, 0, time.UTC)
+	stamp := func(r rec, ms int64) {
+		r["t_mono_ns"] = json.Number(strconv.FormatInt(ms*1_000_000, 10))
+		r["t_wall"] = start.Add(time.Duration(ms) * time.Millisecond).Format(time.RFC3339Nano)
+	}
+	// late is the fixture with everything from the expiry in record 12 on
+	// 3 s later.
+	late := func(t *testing.T) []rec {
+		recs := loadRecs(t, "round-changes.jsonl")
+		for _, r := range recs[index(t, recs, "12"):] {
+			ns, _ := r["t_mono_ns"].(json.Number).Int64()
+			stamp(r, ns/1_000_000+3000)
+			if n, ok := r["deadline_mono_ns"].(json.Number); ok {
+				ns, _ := n.Int64()
+				r["deadline_mono_ns"] = json.Number(strconv.FormatInt(ns+3_000_000_000, 10))
+			}
+		}
+		return recs
+	}
+	// other returns the records of another node at the given times.
+	other := func(node string, ms ...int64) (recs []rec) {
+		for i, at := range ms {
+			r := rec{"v": json.Number("1"), "node": node, "run": "other", "kind": "HEALTH", "what": "head_mismatch"}
+			if i == 0 {
+				r["kind"] = "NODE_START"
+			}
+			stamp(r, at)
+			recs = append(recs, r)
+		}
+		return recs
+	}
+	const b = "0x00000000000000000000000000000000000000bb"
+	own := loadRecs(t, "round-changes.jsonl")[0]["node"].(string)
+	for _, tt := range []struct {
+		name  string
+		model string
+		files [][]rec
+		want  string
+	}{
+		{"both nodes silent", "shared-host", [][]rec{late(t), other(b, 6000, 10000, 13500)}, "CANNOT_DECIDE OBSERVER_SCOPE"},
+		{"the other records before the deadline", "shared-host", [][]rec{late(t), other(b, 6000, 10404, 13500)}, "CANNOT_DECIDE OBSERVER_SCOPE"},
+		{"the other records at the deadline", "shared-host", [][]rec{late(t), other(b, 6000, 10405, 13500)}, "FAIL"},
+		{"the other records within the tolerance", "shared-host", [][]rec{late(t), other(b, 6000, 13206, 13500)}, "CANNOT_DECIDE OBSERVER_SCOPE"},
+		{"the other records just before it", "shared-host", [][]rec{late(t), other(b, 6000, 13205, 13500)}, "FAIL"},
+		{"no other node", "shared-host", [][]rec{late(t)}, "FAIL"},
+		{"the other stopped before", "shared-host", [][]rec{late(t), other(b, 6000, 10000)}, "FAIL"},
+		{"the other started after", "shared-host", [][]rec{late(t), other(b, 13300, 13500)}, "FAIL"},
+		{"another run of the same node", "shared-host", [][]rec{late(t), other(own, 6000, 10000, 13500)}, "FAIL"},
+		{"clocks of several hosts", "ntp", [][]rec{late(t), other(b, 6000, 10000, 13500)}, "FAIL"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out := outcomeOnClock(t, tt.model, tt.files...)
+			for _, req := range []string{"WBFT-TIMER-002", "WBFT-TIMER-005"} {
+				var got []string
+				for _, i := range out.Instances[req] {
+					if strings.Contains(i.Message, "expired 7000 ms") {
+						got = append(got, strings.TrimSpace(string(i.Verdict)+" "+string(i.Reason)))
+					}
+				}
+				if !slices.Equal(got, []string{tt.want}) {
+					t.Errorf("%s: %v, want %s", req, got, tt.want)
+				}
+				window := "from 2023-11-14T22:13:30.405Z to 2023-11-14T22:13:33.205Z"
+				if named := strings.Contains(fmt.Sprint(out.Instances[req]), window); named != (tt.want != "FAIL") {
+					t.Errorf("%s: the message names the time without records: %v", req, named)
+				}
+			}
+		})
+	}
+	// The node recorded something itself.
+	recs := late(t)
+	recs = insertAfter(t, recs, "11", "2", rec{"t_mono_ns": json.Number("12000000000"), "t_wall": "2023-11-14T22:13:32Z"})
+	for _, i := range outcomeOfFiles(t, recs, other(b, 6000, 10000, 13500)).Instances["WBFT-TIMER-005"] {
+		if strings.Contains(i.Message, "expired 7000 ms") && i.Verdict != verdict.Fail {
+			t.Errorf("the node recorded something itself: %s", i.Verdict)
+		}
 	}
 }
 

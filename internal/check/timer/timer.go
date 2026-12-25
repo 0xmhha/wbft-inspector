@@ -5,6 +5,7 @@ package timer
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/0xmhha/wbft-inspector/internal/check"
 	"github.com/0xmhha/wbft-inspector/internal/events"
@@ -38,7 +39,10 @@ func gen(e *events.Event) int64 { g, _ := e.Int("gen"); return g }
 // WBFT-TIMER-007 (capped branch that ends below base: cap). Each arm is an
 // instance; the declared duration must equal the computed one, and when the
 // timer expires while it is live the measured time from arm to expiry must
-// match it within the clock tolerance.
+// match it within the clock tolerance. A machine that stands still holds up
+// the timers of all its nodes: a late expiry is undecided (OBSERVER_SCOPE)
+// when no node of the host recorded anything from the deadline until the
+// tolerance before the expiry.
 type roundTimeout struct{ check.Base }
 
 func (c roundTimeout) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -92,6 +96,7 @@ func (c overflowClamp) Run(_ context.Context, in *check.Inputs, out check.Emitte
 // round_timeout or a live expiry does not match it.
 func roundArms(in *check.Inputs, out check.Emitter, f func(e *events.Event, warn string, ok bool, emit func(req string))) {
 	timing := check.NewTimerTiming(in)
+	host := sync.OnceValue(func() *hostRecords { return newHostRecords(in) })
 	type arm struct {
 		r    *events.Run
 		e    *events.Event
@@ -143,6 +148,13 @@ func roundArms(in *check.Inputs, out check.Emitter, f func(e *events.Event, warn
 			case in.Clock.Timing(d, want) == verdict.Fail:
 				v = verdict.Fail
 				msg = fmt.Sprintf("round timer of %s expired %d ms after it was armed, round_timeout is %d ms", e.View, d/1_000_000, check.DurationMs(want))
+				if at, ok := wallNs(a.fire); ok {
+					from, to := at-(d-want), at-int64((in.Clock.SchedMs+in.Clock.Margin)*1e6)
+					if host().silent(from, to) {
+						v, reason = verdict.CannotDecide, verdict.ObserverScope
+						msg += fmt.Sprintf("; no node of this host recorded anything from %s to %s, so the machine may have stood still", wallTime(from), wallTime(to))
+					}
+				}
 			case in.Clock.Timing(d, want) == verdict.CannotDecide:
 				v, reason = verdict.CannotDecide, verdict.ClockUncertainty
 				msg = fmt.Sprintf("expiry %d ns after arming is within the clock tolerance of %d ns", d, want)

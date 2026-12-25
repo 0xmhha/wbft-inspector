@@ -103,3 +103,6 @@ func wallNs(e *events.Event) (int64, bool) {
 	}
 	return t.UnixNano(), true
 }
+
+// wallTime writes a time of wallNs as the records do.
+func wallTime(ns int64) string { return time.Unix(0, ns).UTC().Format(time.RFC3339Nano) }
