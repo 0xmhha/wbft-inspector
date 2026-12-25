@@ -154,7 +154,16 @@ A machine that stands still holds up the timers of all its nodes. With
 `OBSERVER_SCOPE` when none of the nodes recorded an event from the deadline
 until `sched + margin` before the expiry, and at least two nodes ran all
 that time. One record of any node in that time, or a single node in the
-input, leaves it a failure.
+input, leaves it a failure, and so does a wall clock that was set while the
+timer ran, since the times of the nodes' records cannot be compared then.
+
+A host may set its wall clock while the nodes run. The events carry the
+monotonic time too, and `t_wall - t_mono_ns` of a run changes only then. A
+record that contradicts the wall clock (WBFT-TIMER-030, -040, -042 and -043)
+fails only when it contradicts the clock as it was before and as it is after
+the change, where both could have been read. It is `CLOCK_UNCERTAINTY` when
+it contradicts one of them, and the message says by how much the clock was
+set. A change of up to the margin is not taken into account.
 
 For a timer restored after WAL replay, its arm event is written after the
 timer is scheduled. When the event supplies `deadline_mono_ns`, the round
@@ -629,8 +638,9 @@ an accepted proposal of it, and `unix_now()` lies between the build's
 `BUILD_STARTED` and `BUILD_FINISHED`. A build whose block no node accepted
 is left out, since its header is not in the input; one whose parent time is
 unknown is undecided, and so is a second boundary within the clock margin.
-The wbft simulator writes no build records, so its streams do not exercise
-it.
+When the wall clock was set during the build, a header time that fits either
+clock passes. The wbft simulator writes no build records, so its streams do
+not exercise it.
 
 WBFT-TIMER-040 (on entering `(h, 0)` with requested round 0 the build waits
 until `Time(h - 1) + BP(h)`) is decided, as WBFT-TIMER-041, from the wait of
@@ -651,7 +661,10 @@ after the due time passes, and one stamped more than `--sched-ms` and
 `--margin-ms` before it fails. An early send after the node requested a
 build without waiting for a round >= 1 of height `h - 1` in the same run is
 undecided (`OBSERVER_SCOPE`), since the reference may then propose the block
-that build made.
+that build made. The node waits on its monotonic clock, so an early send is
+undecided (`CLOCK_UNCERTAINTY`) as well when the wall clock was set back
+after the node entered the view and the send is not early on the clock as it
+was before.
 
 From frame dumps (`check --frames`), chapter A-07: WBFT-NET-011 (only codes
 0x12..0x15 are sent), -013 (an oversized frame disconnects), -020 (codes

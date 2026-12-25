@@ -37,6 +37,9 @@ func init() {
 // step's time plus AFBT fails, and the timer's duration must be Time *
 // 10^9 minus the step's time, less up to the scheduling bound and the
 // millisecond truncation of the record; beyond the margin it fails.
+//
+// An outcome that fails on the step's time but not on the wall clock as it
+// was set to before the next record is undecided (CLOCK_UNCERTAINTY).
 type futureDefer struct{ check.Base }
 
 func (c futureDefer) Run(_ context.Context, in *check.Inputs, out check.Emitter) error {
@@ -59,6 +62,9 @@ func (c futureDefer) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 		// future reports whether a proposal of time t is in the future at
 		// the wall-clock time now: now + AFBT < t * 10^9.
 		future := func(t, now int64) bool { return now+afbt < t*1_000_000_000 }
+		// after is the step's time on the wall clock of the next record.
+		set := clockSetIn(in.Clock, r, i)
+		after := at + set
 		if e.Kind == "PREPREPARE_ACCEPT" {
 			t, ok := e.Int("block_time")
 			if !ok {
@@ -69,6 +75,8 @@ func (c futureDefer) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 			switch {
 			case !future(t, at):
 				out.Emit(check.Pass(req, e, msg))
+			case future(t, at+sched+margin) && !future(t, after+sched+margin):
+				out.Emit(check.Undecided(req, e, verdict.ClockUncertainty, msg+"; "+setBy(set)+" before the next record"))
 			case future(t, at+sched+margin):
 				out.Emit(check.Fail(req, e, msg+": the proposal was in the future"))
 			default:
@@ -104,23 +112,31 @@ func (c futureDefer) Run(_ context.Context, in *check.Inputs, out check.Emitter)
 			out.Emit(check.Undecided(req, e, verdict.InconsistentInput, "two accepted proposals of block "+digest+" carry different times", arm, b.from, b.conflict))
 			return
 		}
-		if !future(b.time, at) {
-			out.Emit(check.Fail(req, e, fmt.Sprintf("deferred the proposal of time %d at %s, which is not in the future with an allowed future block time of %d s",
-				b.time, e.TWall, afbt/1_000_000_000), arm, b.from))
-			return
-		}
-		want := b.time*1_000_000_000 - at
 		gotMs, _ := arm.Int("duration_ms")
-		got := gotMs * 1_000_000
-		lo, hi := want-sched-1_000_000, want
-		v := verdict.CannotDecide
-		switch {
-		case got >= lo && got <= hi:
-			v = verdict.Pass
-		case got < lo-margin || got > hi+margin:
-			v = verdict.Fail
+		judge := func(at int64) (verdict.Verdict, string) {
+			if !future(b.time, at) {
+				return verdict.Fail, fmt.Sprintf("deferred the proposal of time %d at %s, which is not in the future with an allowed future block time of %d s",
+					b.time, e.TWall, afbt/1_000_000_000)
+			}
+			want := b.time*1_000_000_000 - at
+			msg := fmt.Sprintf("deferred the proposal of time %d at %s with a future timer of %d ms; Time - now is %d ms", b.time, e.TWall, gotMs, want/1_000_000)
+			got := gotMs * 1_000_000
+			lo, hi := want-sched-1_000_000, want
+			switch {
+			case got >= lo && got <= hi:
+				return verdict.Pass, msg
+			case got < lo-margin || got > hi+margin:
+				return verdict.Fail, msg
+			}
+			return verdict.CannotDecide, msg
 		}
-		msg := fmt.Sprintf("deferred the proposal of time %d at %s with a future timer of %d ms; Time - now is %d ms", b.time, e.TWall, gotMs, want/1_000_000)
+		v, msg := judge(at)
+		if v == verdict.Fail {
+			if w, _ := judge(after); w != verdict.Fail {
+				v = verdict.CannotDecide
+				msg += "; " + setBy(set) + " before the next record"
+			}
+		}
 		out.Emit(check.New(req, e, v, verdict.ClockUncertainty, msg, arm, b.from))
 	})
 	return nil
