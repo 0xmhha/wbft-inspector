@@ -45,7 +45,13 @@ func result(num, hash string, ok bool) []any {
 	return []any{"COMMIT_RESULT", "", "", map[string]any{"number": num, "hash": hash, "ok": ok}}
 }
 func head(num, hash string) []any {
-	return []any{"NEW_HEAD", "", "", map[string]any{"number": num, "hash": hash}}
+	return []any{"NEW_HEAD", "", "", map[string]any{"number": num, "hash": hash, "path": "imported"}}
+}
+func importFail(num, hash string, recorded bool) []any {
+	return []any{"IMPORT_FAIL", "", "", map[string]any{"number": num, "hash": hash, "path": "sealed_locally", "recorded_bad": recorded}}
+}
+func accept(seq, round, digest string) []any {
+	return []any{"PREPREPARE_ACCEPT", seq, round, map[string]any{"digest": digest}}
 }
 
 // TestNoRedecideBadBlock covers each way a height can go on after its
@@ -63,10 +69,33 @@ func TestNoRedecideBadBlock(t *testing.T) {
 			verdict.Pass, "", "round 1 (cause timeout)"},
 		{"f+1 rule", runOf("r2", enter("2", "0", "new_head"), result("2", blockX, false), enter("2", "1", "f_plus_one")),
 			verdict.Pass, "", "cause f_plus_one"},
-		{"decided again", runOf("r3", enter("2", "0", "new_head"), result("2", blockX, false), enter("2", "1", "timeout"),
+		{"recorded as bad, accepted and decided again", runOf("r3", enter("2", "0", "new_head"), accept("2", "0", blockX), handover("2", blockX),
+			importFail("2", blockX, true), result("2", blockX, false), enter("2", "1", "timeout"), accept("2", "1", blockX),
 			handover("2", blockX)), verdict.Fail, "", "decided it again"},
-		{"became the head", runOf("r4", enter("2", "0", "new_head"), result("2", blockX, false), head("2", blockX)),
-			verdict.Fail, "", "became the head"},
+		// A correct node: the import took longer than the round timer, so
+		// the node had accepted the block again before the import failed.
+		{"recorded as bad after the block was accepted again", runOf("r11", enter("2", "0", "new_head"), accept("2", "0", blockX),
+			handover("2", blockX), enter("2", "1", "timeout"), accept("2", "1", blockX), importFail("2", blockX, true),
+			result("2", blockX, false), handover("2", blockX)), verdict.CannotDecide, verdict.ObserverScope, "accepted it before"},
+		{"recorded as bad, decided again without an acceptance in the stream", runOf("r12", enter("2", "0", "new_head"),
+			importFail("2", blockX, true), enter("2", "1", "timeout"), handover("2", blockX)),
+			verdict.CannotDecide, verdict.MissingData, "no acceptance"},
+		// A correct node: a failure of the node, not of the block, leaves no
+		// bad-block record, and the node keeps its lock on the block.
+		{"not recorded as bad, decided again", runOf("r13", enter("2", "0", "new_head"), accept("2", "0", blockX), handover("2", blockX),
+			importFail("2", blockX, false), result("2", blockX, false), enter("2", "1", "timeout"), accept("2", "1", blockX),
+			handover("2", blockX), result("2", blockX, true)), verdict.CannotDecide, verdict.ObserverScope, "did not record it as bad"},
+		{"only the commit result, decided again", runOf("r14", enter("2", "0", "new_head"), accept("2", "0", blockX), handover("2", blockX),
+			result("2", blockX, false), enter("2", "1", "timeout"), accept("2", "1", blockX), handover("2", blockX)),
+			verdict.CannotDecide, verdict.ObserverScope, "did not record it as bad"},
+		// A correct node: the other nodes imported the block, and this one
+		// got it from them.
+		{"not recorded as bad, received from a peer", runOf("r4", enter("2", "0", "new_head"), importFail("2", blockX, false),
+			result("2", blockX, false), head("2", blockX)), verdict.Pass, "", "without a second decision"},
+		{"not recorded as bad, received after a round change", runOf("r15", enter("2", "0", "new_head"), importFail("2", blockX, false),
+			enter("2", "1", "timeout"), head("2", blockX)), verdict.Pass, "", "round 1 (cause timeout)"},
+		{"recorded as bad, became the head", runOf("r16", enter("2", "0", "new_head"), importFail("2", blockX, true),
+			result("2", blockX, false), head("2", blockX)), verdict.CannotDecide, verdict.ObserverScope, "became the head"},
 		{"round change on the failure", runOf("r5", enter("2", "0", "new_head"), result("2", blockX, false),
 			enter("2", "1", "finalize_fail")), verdict.Fail, "", "not by the round timer"},
 		{"another block first", runOf("r6", enter("2", "0", "new_head"), result("2", blockX, false), head("2", blockY)),
@@ -86,6 +115,17 @@ func TestNoRedecideBadBlock(t *testing.T) {
 		if len(got) != 1 || got[0].Verdict != tc.want || got[0].Reason != tc.reason || !strings.Contains(got[0].Message, tc.msg) {
 			t.Errorf("%s: %+v", tc.name, got)
 		}
+	}
+	// The records of a step carry the time of its start, so an acceptance
+	// written after the bad-block record can belong to an earlier check.
+	timed := runOf("r17", enter("2", "0", "new_head"), importFail("2", blockX, true), accept("2", "1", blockX), handover("2", blockX))
+	for i, at := range []int64{10, 21, 20, 22} {
+		timed.Events[i].TMono = at
+	}
+	var step sink
+	if err := c.Run(context.Background(), &check.Inputs{Events: &events.Set{Runs: []*events.Run{timed}}}, &step); err != nil ||
+		len(step) != 1 || step[0].Verdict != verdict.CannotDecide || step[0].Reason != verdict.ObserverScope {
+		t.Errorf("acceptance in a step that began before the record: %+v %v", step, err)
 	}
 	// IMPORT_FAIL of the node's own finalized block is a failure too, and
 	// a COMMIT_RESULT of the same block after it is not another instance;
