@@ -47,13 +47,20 @@ const (
 //   - each received copy of that block whose outcome is row 13 is an
 //     instance: it fails when the node then sent its own PREPARE for that
 //     view and block, before a later copy of the same view was accepted
-//     (row 15), and passes otherwise;
+//     (row 15), and passes otherwise; when the dump lost records, such a
+//     PREPARE leaves it undecided (MISSING_DATA);
 //   - the node's own proposal of that block (its first sent PRE-PREPARE of
 //     the view) is an instance too: the node delivers it to itself without
 //     a frame, so the dump has no outcome for it and the rejection record
 //     is the only sign. It fails when the run holds the node's PREPARE for
 //     that view and block, in any order (a sent frame is recorded after
-//     the write, so the PREPARE may come first), and passes otherwise;
+//     the write, so the PREPARE may come first), and passes otherwise. A
+//     rejection record names no view, and a correct node rejects a block it
+//     voted for when the block is proposed again after it failed import. So
+//     a PREPARE for an own proposal fails it only when the run holds more
+//     rejection records of the block than its other PRE-PREPAREs can
+//     explain; otherwise it is undecided (OBSERVER_SCOPE, or MISSING_DATA
+//     when the dump lost records);
 //   - a rejection with no such copy in the run is undecided:
 //     INCONSISTENT_INPUT, or MISSING_DATA when the dump lost records.
 //
@@ -173,6 +180,18 @@ func (c noPrepareOnInvalid) run(d *frames.Dump, recs []*frames.Record, rejs []*r
 	for _, h := range hashes {
 		rec := byHash[h][0]
 		judged := false
+		// own counts the node's proposals of h, and left the rejection
+		// records that the received copies do not explain.
+		own, left := 0, len(byHash[h])
+		for _, x := range copies {
+			switch {
+			case x.hash != h || !x.rejected:
+			case x.own:
+				own++
+			default:
+				left--
+			}
+		}
 		for _, x := range copies {
 			if x.hash != h || !x.rejected {
 				continue
@@ -182,7 +201,20 @@ func (c noPrepareOnInvalid) run(d *frames.Dump, recs []*frames.Record, rejs []*r
 			if x.own {
 				what = "the node's own " + what
 			}
-			if v := prepareAfter(x, copies, votes); v != nil {
+			v := prepareAfter(x, copies, votes)
+			if v != nil && (lost || x.own && left < own) {
+				reason, why := verdict.ObserverScope, "the record may be about another PRE-PREPARE of the block"
+				if lost {
+					reason, why = verdict.MissingData, "the dump lost records"
+				}
+				inst := check.FrameInstance(reqNoPrepare, x.r, verdict.CannotDecide, reason, fmt.Sprintf(
+					"PRE-PREPARE of block %s at %s, for which the node sent its PREPARE, and a rejection of the block (%s); %s",
+					h, x.view, check.RejectionCause(rec), why))
+				inst.Evidence = append(inst.Evidence, check.FramePointer(v.r), check.RejectionPointer(rec))
+				out.Emit(inst)
+				continue
+			}
+			if v != nil {
 				inst := check.FrameInstance(reqNoPrepare, v.r, verdict.Fail, "", what+"; the node then sent its PREPARE for it")
 				inst.Evidence = append(inst.Evidence, check.FramePointer(x.r), check.RejectionPointer(rec))
 				out.Emit(inst)

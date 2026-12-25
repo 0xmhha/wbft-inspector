@@ -902,7 +902,12 @@ the outcome table fails when the node then sent its own PREPARE for that
 view and block before accepting a later copy, and passes otherwise. The
 node's own rejected proposal has no received frame (it is delivered to the
 node without one), so its sent PRE-PREPARE is judged instead: it fails when
-the run holds the node's PREPARE for that view and block. A
+the run holds the node's PREPARE for that view and block. A rejection
+record names no view, and a correct node can vote for a block and reject it
+when it is proposed again (its import failed in between), so this needs
+more rejection records of the block than its other PRE-PREPAREs explain;
+otherwise it is undecided (OBSERVER_SCOPE). When the dump lost records, a
+PREPARE fails nothing (MISSING_DATA). A
 rejection stamped within a run whose dump holds no such PRE-PREPARE is
 undecided (INCONSISTENT_INPUT). That the round then ends by timeout is
 not decided.
