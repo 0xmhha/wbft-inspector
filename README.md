@@ -82,6 +82,10 @@ wbft-inspector check --events events/ --chain-config genesis.json --out report.j
   record (reported as input errors), are lost: a `FAIL` anchored at an
   event of that run becomes `CANNOT_DECIDE` with the reason `MISSING_DATA`,
   since the lost records may hold what the checker found missing.
+  The records of a killed process can end inside a step, for example after
+  the PREPARE quorum and before the COMMIT. A record that is missing in the
+  last step of a run is therefore `CANNOT_DECIDE` with the same reason,
+  unless the stop of the engine follows.
 - `--logs NODE=PATH` (repeatable, with `--log-profile FILE`) reads the JSON
   log of a node that has no event stream, through the implementation
   profile its build publishes (`wbft-log-profile/1`; wbft's

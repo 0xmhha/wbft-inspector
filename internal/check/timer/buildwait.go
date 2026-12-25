@@ -45,9 +45,10 @@ func (c buildWait) Run(_ context.Context, in *check.Inputs, out check.Emitter) e
 			check.Cmp(e.Str("requested_round"), "0") != 0 {
 			return
 		}
-		_, b := check.StepOf(r, i).Find(i, check.IsKind("BUILD_REQUEST"))
+		s := check.StepOf(r, i)
+		_, b := s.Find(i, check.IsKind("BUILD_REQUEST"))
 		if b == nil {
-			out.Emit(check.Fail(req, e, "entered "+e.View.String()+" without requesting a build"))
+			out.Emit(check.Missing(req, e, s, "entered "+e.View.String()+" without requesting a build"))
 			return
 		}
 		n := e.View.SeqBig()
