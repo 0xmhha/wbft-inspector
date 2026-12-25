@@ -566,10 +566,11 @@ var PublicBehaviours = map[string][]string{
 	// before the seals.
 	"check_epoch_info_presence": {"WBFT-HDR-080", "WBFT-HDR-131"},
 	// The next height waits for its validator set instead of starting with
-	// an empty one.
+	// an empty one. A waiting node ignores every other input, also a future
+	// timer expiry queued before (WBFT-TIMER-031).
 	"defer_validator_start": {"WBFT-SM-022", "WBFT-SM-026", "WBFT-SM-050", "WBFT-SM-051", "WBFT-SM-057",
 		"WBFT-SM-089", "WBFT-APP-040", "WBFT-TIMER-011", "WBFT-TIMER-015", "WBFT-TIMER-016", "WBFT-TIMER-017",
-		"WBFT-TIMER-023"},
+		"WBFT-TIMER-023", "WBFT-TIMER-031"},
 	// A received 0x11 frame is dropped on receipt, before the stopped-engine
 	// rule and the duplicate caches.
 	"drop_legacy_inbound": {"WBFT-NET-012", "WBFT-NET-020", "WBFT-NET-023", "WBFT-NET-024", "WBFT-NET-027",

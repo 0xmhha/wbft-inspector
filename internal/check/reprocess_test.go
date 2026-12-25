@@ -145,3 +145,27 @@ func TestFuturePreprepareReprocess(t *testing.T) {
 		}
 	})
 }
+
+// TestDroppedFutureExpiryOfDeferredStart: a node with defer_validator_start
+// whose validator set of the next height is not available waits for it. It
+// ignores every other input then, also a future timer expiry that was
+// queued before, so the deferred PRE-PREPARE is not processed again. That
+// is the option's behaviour, so WBFT-TIMER-031 is undecided (NOT_IN_BUILD).
+// The same stream of a node without the option fails.
+func TestDroppedFutureExpiryOfDeferredStart(t *testing.T) {
+	const req = "WBFT-TIMER-031"
+	public := []any{map[string]any{"name": "one_round0_proposal", "source": "profile"},
+		map[string]any{"name": "bad_block_release_mark", "source": "profile"}}
+	for _, c := range []struct {
+		option string
+		want   verdict.Verdict
+	}{{"defer_validator_start", verdict.CannotDecide}, {"keep_stopped_peers", verdict.Fail}} {
+		r := set(t, reprocessed(t, 0), "155", "via", "direct")
+		r[0]["improvements"] = append(append([]any(nil), public...), map[string]any{"name": c.option, "source": "node"})
+		res := decide(t, r)
+		wantVerdict(t, res, c.want, req)
+		if c.want == verdict.CannotDecide && res[req].Reasons[verdict.NotInBuild] != 1 {
+			t.Errorf("%s: reasons %v, want NOT_IN_BUILD", c.option, res[req].Reasons)
+		}
+	}
+}
